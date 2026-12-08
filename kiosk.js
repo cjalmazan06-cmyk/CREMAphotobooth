@@ -1,9 +1,15 @@
 // Customer-facing booth mode. Reuses the camera, layout and printer code in app.js.
 (() => {
-const LAYOUTS = ['Classic strip (3)', 'Long strip (4)', 'Grid 2 x 2', 'Single portrait'];
-const NAMES = ['3 photos', '4 photos', '4-photo grid', '1 big photo'];
+// Built-in styles change only the photo arrangement. Staff-added styles keep their whole look.
+const BUILT_IN = [['Classic strip (3)', '3 photos', true], ['Long strip (4)', '4 photos', true], ['Grid 2 x 2', '4-photo grid', true],
+  ['Single portrait', '1 big photo', true], ['Hero + 2', '1 big + 2 small', false], ['2 + Hero', '2 small + 1 big', false], ['Contact sheet (6)', '6 photos', false]];
+let custom = store.get('pb.styles', []), shown = store.get('pb.shown', {});
+const allStyles = () => [
+  ...BUILT_IN.map(([key, name, on]) => ({ name, on: shown[name] ?? on, rows: toRows(PRESETS[key]) })),
+  ...custom.map(c => ({ name: c.name, on: shown[c.name] ?? true, rows: c.look.rows, look: c.look, mine: true }))
+];
 const root = $('#booth'), stage = $('.stage');
-let screen = '', idle = 0, copies = 1, staffRows = null, wake = null;
+let screen = '', idle = 0, copies = 1, staffLook = null, wake = null;
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const button = (text, onclick, cls = '') => el('button', { textContent: text, onclick, className: cls });
@@ -28,14 +34,19 @@ function home() {
     el('p', { textContent: cfg.autosave ? 'A copy of your photo strip is saved on this device by the shop.' : '' }));
 }
 function layouts() {
-  const cards = LAYOUTS.map((key, i) => {
+  const cards = allStyles().filter(st => st.on).map(st => {
     const art = el('span', { className: 'art' });
-    for (const [n] of PRESETS[key]) art.append(el('span', {}, ...Array.from({ length: n }, () => el('i'))));
-    const b = button('', () => { cfg.rows = toRows(PRESETS[key]); showRows(); draw(); ready(); }, 'pick');
-    b.append(art, el('b', { textContent: NAMES[i] }));
+    for (const r of st.rows) art.append(el('span', {}, ...Array.from({ length: r.n }, () => el('i'))));
+    const b = button('', () => choose(st), 'pick');
+    b.append(art, el('b', { textContent: st.name }));
     return b;
   });
   show('layout', '1. Pick your style', el('div', { className: 'grid' }, ...cards), button('Back', home));
+}
+async function choose(st) {
+  Object.assign(cfg, structuredClone(staffLook), structuredClone(st.look || { rows: st.rows }));
+  await setLogo(cfg.logo); showRows(); syncInputs();
+  if (screen === 'layout') ready();
 }
 async function ready() {
   reset();
@@ -87,7 +98,7 @@ function doubleTapToExit(target) {
   };
 }
 async function enter() {
-  staffRows = structuredClone(cfg.rows); store.set('pb.staffRows', staffRows);
+  staffLook = pickLayout(cfg); store.set('pb.staffLook', staffLook);
   store.set('pb.booth', true);
   document.body.classList.add('booth');
   document.documentElement.requestFullscreen?.().catch(() => {});
@@ -99,7 +110,7 @@ function exit() {
   if (pin && prompt('Staff PIN') !== pin) return;
   clearTimeout(idle); screen = ''; reset(); stopCamera();
   $('#camHome').append(stage); $('#video').style.display = 'none';
-  cfg.rows = staffRows || cfg.rows; store.set('pb.booth', false); changed(); showRows();
+  Object.assign(cfg, structuredClone(staffLook)); store.set('pb.booth', false); showRows(); setLogo(cfg.logo);
   document.body.classList.remove('booth');
   if (document.fullscreenElement) document.exitFullscreen();
   wake?.release(); wake = null;
@@ -107,11 +118,43 @@ function exit() {
 async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { wake = null; } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('booth')) keepAwake(); });
 
+/* staff: choose which styles customers see */
+function showStyles() {
+  const list = allStyles();
+  $('#styleList').replaceChildren(...list.map(st => {
+    const box = el('input', { type: 'checkbox', checked: st.on });
+    box.onchange = () => {
+      if (!box.checked && list.filter(x => x.on).length === 1) { box.checked = true; return say('Keep at least one style on.'); }
+      st.on = shown[st.name] = box.checked; store.set('pb.shown', shown);
+    };
+    const row = el('div', { className: 'styleRow' }, el('label', { className: 'chk' }, box, st.name + (st.mine ? ' (yours)' : '')));
+    if (st.mine) row.append(button('Delete', () => {
+      if (!confirm(`Delete the style "${st.name}"?`)) return;
+      custom = custom.filter(c => c.name !== st.name); delete shown[st.name];
+      store.set('pb.styles', custom); store.set('pb.shown', shown);
+      if (!allStyles().some(x => x.on)) { delete shown['3 photos']; store.set('pb.shown', shown); }
+      showStyles();
+    }));
+    return row;
+  }));
+}
+$('#addStyle').onclick = () => {
+  const name = prompt('Name customers will see for this style')?.trim().slice(0, 30);
+  if (!name) return;
+  if (BUILT_IN.some(b => b[1] === name)) return say('That name is used by a built-in style. Choose another.');
+  const exists = custom.some(c => c.name === name);
+  if (exists && !confirm(`Replace your style "${name}"?`)) return;
+  custom = [...custom.filter(c => c.name !== name), { name, look: pickLayout(cfg) }];
+  shown[name] = true; store.set('pb.styles', custom); store.set('pb.shown', shown);
+  showStyles(); say(`Style "${name}" added.`);
+};
+showStyles();
+
 $('#boothBtn').onclick = () => { if (!busy && !opening) { stopCamera(); enter(); } };
 $('#pinBtn').onclick = () => {
   const pin = prompt('New staff PIN (leave empty for none)', '');
   if (pin !== null) { store.set('pb.pin', pin.trim()); say(pin.trim() ? 'Staff PIN set.' : 'Staff PIN removed.'); }
 };
 // Reopen straight into booth mode after a reload.
-if (store.get('pb.booth', false)) { cfg.rows = store.get('pb.staffRows', cfg.rows); showRows(); enter(); }
+if (store.get('pb.booth', false)) { Object.assign(cfg, store.get('pb.staffLook', {})); showRows(); syncInputs(); setLogo(cfg.logo); enter(); }
 })();

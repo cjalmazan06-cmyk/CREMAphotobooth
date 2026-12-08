@@ -41,6 +41,7 @@ details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
 @media print{body{background:#fff}header,main>div:first-child,.side .row,#msg,.side h2{display:none}main{display:block;padding:0}.card{border:0;padding:0}#preview{box-shadow:none;width:54mm;max-width:100%;margin:0}.side{position:static}@page{margin:0}}
 #flash{position:fixed;inset:0;background:#fff;z-index:99}
 #flash[hidden]{display:none}
+.styleRow{display:flex;justify-content:space-between;align-items:center;gap:8px}
 #booth{display:none}
 body.booth>header,body.booth>main{display:none}
 body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;min-height:100dvh;padding:20px;text-align:center}
@@ -73,6 +74,13 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
     <div class="row" style="margin:0"><button id="boothBtn" class="primary" style="flex:1;min-height:60px">Start booth mode</button><button id="pinBtn">Staff PIN</button></div>
     <p style="font-size:13px;color:var(--mut);margin:8px 0 0">Connect the printer first. To come back here, double tap the shop name.</p>
   </section>
+  <details class="card">
+    <summary>Customer styles</summary>
+    <p style="font-size:13px;color:var(--mut);margin:0">Ticked styles appear in booth mode. To add one, set up the layout, text and logo below, then tap Add.</p>
+    <div id="styleList"></div>
+    <div class="row"><button id="addStyle">+ Add current layout as a style</button></div>
+  </details>
+
   <section class="card">
     <h2>1. Photos</h2>
     <div id="camHome"><div class="stage"><video id="video" playsinline muted></video><div id="count"></div></div></div>
