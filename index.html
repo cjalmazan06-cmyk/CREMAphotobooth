@@ -43,6 +43,12 @@ details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
 #flash[hidden]{display:none}
 .styleRow{display:flex;justify-content:space-between;align-items:center;gap:8px}
 #booth .code{font:700 22px monospace}
+.emoji{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:8px}
+.emoji button{padding:0;min-width:0;font-size:24px}
+#booth .emoji button{font-size:26px;min-height:52px;border-radius:12px}
+#booth .tools button{flex:1}
+#booth .strip.edit{touch-action:none;max-height:46dvh}
+@media print{.side details{display:none}}
 #booth{display:none}
 body.booth>header,body.booth>main{display:none}
 body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;min-height:100dvh;padding:20px;text-align:center}
@@ -122,7 +128,7 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
     <label class="f">Footer text<input data-k="footer" type="text"></label>
     <label class="f">Font<select data-k="font"><option value="Georgia,serif">Serif</option><option value="system-ui,sans-serif">Sans</option><option value="monospace">Typewriter</option><option value="cursive">Script</option></select></label>
     <label class="chk"><input data-k="date" type="checkbox"> Print date and time</label>
-    <label class="chk"><input data-k="showCode" type="checkbox"> Print the photo code below the date</label>
+    <label class="f">Photo code position<select data-k="codePos"><option value="header">Under the header text</option><option value="footer">In the footer, below the date</option><option value="none">Do not print</option></select></label>
     <label class="f">Photo code prefix (up to 6 letters or numbers)<input data-k="prefix" type="text" maxlength="6"></label>
     <div class="row">
       <label class="btn">Add logo<input id="logo" type="file" accept="image/*" hidden></label>
@@ -159,6 +165,10 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
   <section class="card">
     <h2>Print preview</h2>
     <canvas id="preview" width="384" height="400"></canvas>
+    <details style="margin-top:10px"><summary>Stickers (drag them on the preview)</summary>
+      <div id="stickerBox"></div>
+      <div class="row"><input id="ownText" type="text" maxlength="12" placeholder="Own emoji or word" style="flex:1;min-width:0"><button id="ownSticker">Add</button></div>
+    </details>
     <div class="row">
       <label>Copies <input id="copies" type="number" min="1" max="10" value="1" style="width:80px"></label>
       <button id="print" class="primary" style="flex:1">Print</button>
@@ -172,6 +182,7 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
 <div id="booth"></div>
 <div id="flash" hidden></div>
 <script src="printer.js"></script>
+<script src="stickers.js"></script>
 <script src="app.js"></script>
 <script src="kiosk.js"></script>
 </body>

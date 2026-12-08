@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, showCode: true, prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo'];
 
 const store = {
@@ -21,6 +21,7 @@ const store = {
 };
 let cfg = { ...DEFAULTS, ...store.get('pb.cfg', {}) };
 let photos = [], selected = 0, logoImg = null, stream = null, facing = 'user', busy = false;
+if (store.get('pb.cfg', {}).showCode === false && !store.get('pb.cfg', {}).codePos) cfg.codePos = 'none';
 const say = t => { $('#msg').textContent = t; };
 const slots = () => cfg.rows.reduce((n, r) => n + r.n, 0);
 
@@ -76,6 +77,7 @@ function renderColor(height) {
     g.drawImage(logoImg, (W - w) / 2, y, w, h); y += h + 10;
   }
   if (cfg.title) y += textLine(g, cfg.title, Math.round(40 * S), W, y, true) + 4;
+  if (cfg.codePos === 'header') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true) + 4;
   const top = y;
   boxes.forEach((b, i) => {
     g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, cfg.radius); g.clip();
@@ -90,7 +92,8 @@ function renderColor(height) {
   y = top + grid + 12;
   if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
   if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
-  if (cfg.showCode) textLine(g, photoCode(), Math.round(18 * S), W, y, true);
+  if (cfg.codePos === 'footer') textLine(g, photoCode(), Math.round(18 * S), W, y, true);
+  drawStickers(g, W, false);
   return c;
 }
 // Photos are dithered; text, logo edges and borders stay solid.
@@ -103,6 +106,7 @@ function render() {
   let y = 12;
   if (logoImg) { g.drawImage(logoImg, (W - logoW) / 2, y, logoW, logoH); y += logoH + 10; }
   if (cfg.title) y += textLine(g, cfg.title, Math.round(40 * S), W, y, true) + 4;
+  if (cfg.codePos === 'header') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true) + 4;
   const top = y;
   boxes.forEach((b, i) => {
     g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, cfg.radius); g.clip();
@@ -128,7 +132,8 @@ function render() {
   y = top + height + 12;
   if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
   if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
-  if (cfg.showCode) y += textLine(g, photoCode(), Math.round(18 * S), W, y, true);
+  if (cfg.codePos === 'footer') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true);
+  drawStickers(g, W, true);
   const final = g.getImageData(0, 0, W, Math.ceil(y + 8));
   const px = new Uint8Array(W * final.height);
   for (let i = 0; i < px.length; i++) px[i] = final.data[i * 4] < 128 ? 1 : 0;
@@ -205,8 +210,9 @@ function changed() { store.set('pb.cfg', cfg); syncInputs(); draw(); }
 /* ---------- photos ---------- */
 function addPhoto(img) {
   if (photos.length >= slots()) return say('All slots are filled. Remove a photo or add a row.');
+  if (!photos.length) clearStickers();
   code = '';
-  photos.push({ img, zoom: 1, x: .5, y: .5 }); selected = photos.length - 1; showThumbs(); draw();
+  photos.push({ img, id: Math.random(), zoom: 1, x: .5, y: .5 }); selected = photos.length - 1; showThumbs(); draw();
 }
 function showThumbs() {
   const t = $('#thumbs'); t.textContent = '';
@@ -338,12 +344,14 @@ $('#shoot').onclick = async () => {
     } finally { flashOff(); }
     await sleep(700);
   }
-    if (cfg.autosave) { await saveStrip(); say(`Saved ${photoCode()} to Downloads.`); }
+    if (cfg.autosave && !document.body.classList.contains('booth')) { await saveStrip(); say(`Saved ${photoCode()} to Downloads.`); }
     if (noTorch) say('No flash fired: the browser cannot use one on this camera. Try another back camera.');
   } catch { say('Camera stopped. Tap Start camera and try again.'); }
   $('#count').textContent = ''; busy = false; $('#shoot').disabled = false; lock(false);
 };
-$('#clear').onclick = () => { photos = []; selected = 0; showThumbs(); draw(); say(''); };
+$('#delay').value = store.get('pb.delay', '3');
+$('#delay').onchange = e => store.set('pb.delay', e.target.value);
+$('#clear').onclick = () => { clearStickers(); photos = []; selected = 0; showThumbs(); draw(); say(''); };
 
 /* ---------- auto save ---------- */
 function saveCanvas(canvas, name, type) {
@@ -353,7 +361,10 @@ function saveCanvas(canvas, name, type) {
     setTimeout(() => URL.revokeObjectURL(url), 10000); done();
   }, type, .92));
 }
+let savedKey = '';
+const stripKey = () => photoCode() + JSON.stringify([stickers, photos.map(p => [p.id, p.zoom, p.x, p.y]), pickLayout(cfg)]);
 async function saveStrip() {
+  savedKey = stripKey();
   const name = photoCode(), r = render(), c = document.createElement('canvas');
   const used = store.get('pb.codes', []);
   if (!used.includes(name)) store.set('pb.codes', [...used, name].slice(-5000));
@@ -361,6 +372,9 @@ async function saveStrip() {
   await saveCanvas(c, `${name}-print.png`, 'image/png');
   await saveCanvas(renderColor(r.h), `${name}.jpg`, 'image/jpeg');
 }
+
+// Save again only if something changed since the last save (for example, stickers).
+async function saveFinal() { if (cfg.autosave && photos.length && savedKey !== stripKey()) await saveStrip(); }
 
 /* ---------- layout editor ---------- */
 function showRows() {
@@ -467,6 +481,7 @@ async function send(mono, copies) {
 }
 $('#print').onclick = () => {
   if (!photos.length) return say('Take or upload a photo first.');
+  saveFinal();
   send(render(), Math.max(1, Math.min(10, +$('#copies').value || 1)));
 };
 $('#test').onclick = () => {
@@ -481,6 +496,10 @@ $('#png').onclick = async () => {
 };
 $('#sys').onclick = () => window.print();
 
+$('#stickerBox').append(stickerTools());
+$('#ownSticker').onclick = () => { addSticker($('#ownText').value); $('#ownText').value = ''; };
+stickersChanged = () => { $('#preview').style.touchAction = stickers.length ? 'none' : ''; draw(); };
+dragStickers($('#preview'), draw);
 syncInputs(); showRows(); showSaved(); draw();
 if (cfg.logo) setLogo(cfg.logo);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

@@ -8,7 +8,7 @@ const allStyles = () => [
   ...BUILT_IN.map(([key, name, on]) => ({ name, on: shown[name] ?? on, rows: toRows(PRESETS[key]) })),
   ...custom.map(c => ({ name: c.name, on: shown[c.name] ?? true, rows: c.look.rows, look: c.look, mine: true }))
 ];
-const root = $('#booth'), stage = $('.stage');
+const root = $('#booth'), stage = $('.stage'), staffStickers = stickersChanged;
 let screen = '', idle = 0, copies = 1, staffLook = null, wake = null;
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -16,14 +16,16 @@ const button = (text, onclick, cls = '') => el('button', { textContent: text, on
 
 function show(name, title, ...kids) {
   screen = name; clearTimeout(idle);
+  stickersChanged = staffStickers;                       // the sticker screen sets its own afterwards
   const brand = el('div', { className: 'brand', textContent: cfg.title || 'Photobooth' });
   doubleTapToExit(brand);
   if (!kids.includes(stage)) $('#camHome').append(stage);   // never drop the camera view from the page
   root.replaceChildren(brand, el('h2', { textContent: title }), ...kids);
-  const wait = { layout: 60, ready: 120, review: 90, done: 10 }[name];
-  if (wait) idle = setTimeout(home, wait * 1000);
+  const wait = { layout: 60, ready: 120, review: 90, stickers: 120, failed: 60, done: 10 }[name];
+  // An idle review still counts as a finished strip, so save it before resetting.
+  if (wait) idle = setTimeout(async () => { if (name === 'review' || name === 'stickers') await saveFinal(); home(); }, wait * 1000);
 }
-function reset() { photos = []; selected = 0; copies = 1; showThumbs(); draw(); }
+function reset() { clearStickers(); photos = []; selected = 0; copies = 1; showThumbs(); draw(); }
 function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; $('#shoot').disabled = true; }
 
 function home() {
@@ -69,22 +71,35 @@ async function capture() {
   }, 200);
   await $('#shoot').onclick();
   clearInterval(tick);
-  if (photos.length < total) return show('review', 'Camera stopped', button('Try again', ready, 'big'), button('Cancel', home));
+  if (photos.length < total) return show('failed', 'Camera stopped', button('Try again', ready, 'big'), button('Cancel', home));
   review();
 }
 function review(note = '') {
   const m = render(), c = el('canvas', { width: m.w, height: m.h, className: 'strip' });
   c.getContext('2d').putImageData(m.image, 0, 0);
   const pick = [1, 2].map(n => button(`${n} cop${n > 1 ? 'ies' : 'y'}`, () => { copies = n; review(); }, n === copies ? 'on' : ''));
-  const print = Printer.link ? button('Print', printIt, 'big') : button('Finish', done, 'big');
-  show('review', '3. Looking good?', c,
+  const print = Printer.link ? button('Print', printIt, 'big') : button('Finish', async () => { await saveFinal(); done(); }, 'big');
+  show('review', '3. Looking good?', c, button('Add stickers 🎉', decorate),
     el('p', { textContent: note || (Printer.link ? '' : 'Printer not connected. Please ask our staff.') }),
     ...(Printer.link ? [el('div', { className: 'two' }, ...pick)] : []), print,
     el('div', { className: 'two' }, button('Retake', ready), button('Cancel', home)));
 }
+function decorate() {
+  const c = el('canvas', { className: 'strip edit' });
+  let frame = 0;
+  const paint = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => {
+    const m = render(); c.width = m.w; c.height = m.h; c.getContext('2d').putImageData(m.image, 0, 0);
+  }); };
+  show('stickers', 'Tap to add, drag to move', c, stickerTools(), button('Done', () => review(), 'big'));
+  // every touch restarts the idle timer
+  root.onpointerdown = () => { if (screen === 'stickers') { clearTimeout(idle); idle = setTimeout(async () => { await saveFinal(); home(); }, 120000); } };
+  stickersChanged = paint; dragStickers(c, paint); paint();
+}
 async function printIt() {
-  const m = render();
+  if (screen !== 'review') return;                       // ignore a second tap
   show('printing', 'Printing…', el('p', { textContent: 'Please wait until the paper stops, then tear it off.' }));
+  await saveFinal();
+  const m = render();
   if (await send(m, copies)) done(); else review('Printing did not work. Try again or ask our staff.');
 }
 function done() { stopCamera(); show('done', 'Thank you!', el('p', { textContent: 'Enjoy your photos.' }), el('p', { className: 'code', textContent: 'Your photo code: ' + photoCode() }), button('Done', home, 'big')); }
@@ -108,7 +123,7 @@ function exit() {
   if (busy) return;
   const pin = store.get('pb.pin', '');
   if (pin && prompt('Staff PIN') !== pin) return;
-  clearTimeout(idle); screen = ''; reset(); stopCamera();
+  clearTimeout(idle); screen = ''; stickersChanged = staffStickers; reset(); stopCamera();
   $('#camHome').append(stage); $('#video').style.display = 'none';
   Object.assign(cfg, structuredClone(staffLook)); store.set('pb.booth', false); showRows(); setLogo(cfg.logo);
   document.body.classList.remove('booth');
