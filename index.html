@@ -39,6 +39,21 @@ video.mirror{transform:scaleX(-1)}
 details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
 #status,#msg{font-size:14px}#msg{color:var(--mut);min-height:20px;margin-top:8px}
 @media print{body{background:#fff}header,main>div:first-child,.side .row,#msg,.side h2{display:none}main{display:block;padding:0}.card{border:0;padding:0}#preview{box-shadow:none;width:54mm;max-width:100%;margin:0}.side{position:static}@page{margin:0}}
+#booth{display:none}
+body.booth>header,body.booth>main{display:none}
+body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;min-height:100dvh;padding:20px;text-align:center}
+#booth>*{width:100%;max-width:520px;margin:0}
+#booth h2{font-size:32px}
+#booth .brand{font:700 22px Georgia,serif;color:var(--acc);user-select:none;-webkit-user-select:none;touch-action:none;padding:8px}
+#booth button{min-height:60px;font-size:19px;border-radius:18px}
+#booth .big{min-height:88px;font-size:26px;background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+#booth .on{border:3px solid var(--acc);font-weight:700}
+#booth .two,#booth .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#booth .pick{flex-direction:column;gap:10px;padding:14px}
+.art{display:flex;flex-direction:column;gap:4px;width:60px;height:104px;background:#fff;border:1px solid var(--line);padding:5px}
+.art span{display:flex;gap:4px;flex:1}.art i{flex:1;background:var(--acc)}
+#booth .strip{width:auto;max-width:100%;max-height:40dvh;margin:auto;box-shadow:0 4px 18px #0002;background:#fff}
+#booth .stage video{max-height:52dvh;object-fit:contain;background:none}
 </style>
 </head>
 <body>
@@ -52,8 +67,13 @@ details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
 <main>
 <div>
   <section class="card">
+    <h2>Ready for customers?</h2>
+    <div class="row" style="margin:0"><button id="boothBtn" class="primary" style="flex:1;min-height:60px">Start booth mode</button><button id="pinBtn">Staff PIN</button></div>
+    <p style="font-size:13px;color:var(--mut);margin:8px 0 0">Connect the printer first. To come back here, press and hold the shop name for 2 seconds.</p>
+  </section>
+  <section class="card">
     <h2>1. Photos</h2>
-    <div class="stage"><video id="video" playsinline muted></video><div id="count"></div></div>
+    <div id="camHome"><div class="stage"><video id="video" playsinline muted></video><div id="count"></div></div></div>
     <div class="row">
       <button id="camBtn">Start camera</button>
       <button id="flip">Front / back</button>
@@ -66,6 +86,7 @@ details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
     <div class="row">
       <label>Countdown <select id="delay"><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option></select></label>
     </div>
+    <label class="chk"><input data-k="autosave" type="checkbox"> Auto save every photo and the finished strip</label>
     <div id="thumbs"></div>
     <label class="chk"><input data-k="enhance" type="checkbox"> Auto enhance photos</label>
     <label class="f">Sharpness (with auto enhance)<input data-k="sharp" type="range" min="0" max="15"></label>
@@ -134,7 +155,9 @@ details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
   </section>
 </div>
 </main>
+<div id="booth"></div>
 <script src="printer.js"></script>
 <script src="app.js"></script>
+<script src="kiosk.js"></script>
 </body>
 </html>

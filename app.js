@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, autosave: true, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo'];
 
 const store = {
@@ -254,7 +254,8 @@ $('#shoot').onclick = async () => {
   const lock = on => ['#camBtn', '#flip', '#cams'].forEach(q => { $(q).disabled = on; });
   lock(true);
   if (photos.length >= slots()) { photos = []; showThumbs(); draw(); }
-  const v = $('#video');
+  const v = $('#video'), session = stamp();
+  say('');
   try {
   while (photos.length < slots()) {
     for (let s = +$('#delay').value; s > 0; s--) { $('#count').textContent = s; await sleep(1000); }
@@ -263,12 +264,31 @@ $('#shoot').onclick = async () => {
     const g = c.getContext('2d');
     if (mirrored) { g.translate(c.width, 0); g.scale(-1, 1); }
     if (!c.width) throw new Error('no picture');
-    g.drawImage(v, 0, 0); addPhoto(c); await sleep(700);
+    g.drawImage(v, 0, 0); addPhoto(c);
+    if (cfg.autosave) await saveCanvas(c, `crema-${session}-photo${photos.length}.jpg`, 'image/jpeg');
+    await sleep(700);
   }
+    if (cfg.autosave) { await saveStrip(session); say('Photos and strip saved to Downloads.'); }
   } catch { say('Camera stopped. Tap Start camera and try again.'); }
   $('#count').textContent = ''; busy = false; $('#shoot').disabled = false; lock(false);
 };
 $('#clear').onclick = () => { photos = []; selected = 0; showThumbs(); draw(); say(''); };
+
+/* ---------- auto save ---------- */
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+function saveCanvas(canvas, name, type) {
+  return new Promise(done => canvas.toBlob(blob => {
+    if (!blob) { say('Could not save ' + name); return done(); }
+    const url = URL.createObjectURL(blob); download(name, url);
+    setTimeout(() => URL.revokeObjectURL(url), 10000); done();
+  }, type, .92));
+}
+function saveStrip(session) {
+  const r = render(), c = document.createElement('canvas');
+  c.width = r.w; c.height = r.h; c.getContext('2d').putImageData(r.image, 0, 0);
+  return saveCanvas(c, `crema-${session}-strip.png`, 'image/png');
+}
 
 /* ---------- layout editor ---------- */
 function showRows() {
@@ -362,13 +382,15 @@ function padBottom(m) {
 const encode = m => cfg.proto === 'cat' ? catprinter(m, +cfg.feed, +cfg.energy) : escpos(m, +cfg.feed);
 async function send(mono, copies) {
   if (!Printer.link) return say('Connect a printer first, or use System print.');
+  let ok = false;
   if (busy) return; busy = true; $('#print').disabled = $('#test').disabled = true;
   try {
     const bytes = encode(padBottom(mono));
     for (let i = 0; i < copies; i++) { say(`Printing ${i + 1} of ${copies}…`); await Printer.link.send(bytes, +cfg.pace); await sleep(800); }
-    say('Sent to printer.');
+    say('Sent to printer.'); ok = true;
   } catch (e) { say('Print failed: ' + e.message); }
   busy = false; $('#print').disabled = $('#test').disabled = false;
+  return ok;
 }
 $('#print').onclick = () => {
   if (!photos.length) return say('Take or upload a photo first.');
