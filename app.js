@@ -162,18 +162,65 @@ $('#upload').onchange = async e => {
   e.target.value = '';
 };
 
-async function startCamera() {
-  stream?.getTracks().forEach(t => t.stop());
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 960 } } });
-    const v = $('#video'); v.srcObject = stream; v.style.display = 'block'; v.classList.toggle('mirror', facing === 'user');
-    await v.play(); $('#shoot').disabled = false;
-  } catch (e) { say('Camera unavailable: ' + e.message + ' (needs https and camera permission)'); }
+// pick = {id} for one specific camera, or {side:'user'|'environment'}
+let mirrored = true, opening = false;
+async function openStream(pick) {
+  const size = { width: { ideal: 1280 }, height: { ideal: 960 } };
+  const want = pick.id ? [{ deviceId: { exact: pick.id } }] : [{ facingMode: { exact: pick.side } }, { facingMode: pick.side }];
+  let error;
+  for (const w of want) {
+    try { return await navigator.mediaDevices.getUserMedia({ video: { ...w, ...size } }); }
+    catch (e) { error = e; if (e.name === 'NotAllowedError') break; }
+  }
+  throw error;
 }
-$('#camBtn').onclick = startCamera;
-$('#flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); };
+async function startCamera(pick = { side: facing }) {
+  if (opening || busy) return;
+  opening = true; $('#shoot').disabled = true;
+  stream?.getTracks().forEach(t => t.stop());       // Android allows one open camera at a time
+  try {
+    stream = await openStream(pick);
+    const track = stream.getVideoTracks()[0], set = track.getSettings(), v = $('#video');
+    v.srcObject = stream; v.style.display = 'block'; await v.play();
+    const cams = await listCameras(set.deviceId);
+    const label = cams.find(c => c.deviceId === set.deviceId)?.label || '';
+    facing = set.facingMode || (/front/i.test(label) ? 'user' : /back|rear/i.test(label) ? 'environment' : pick.side || facing);
+    mirrored = facing === 'user'; v.classList.toggle('mirror', mirrored);
+    await setupZoom(track);
+    $('#shoot').disabled = false; say('');
+  } catch (e) {
+    stream = null; $('#video').style.display = 'none';
+    say('Could not open that camera: ' + (e.message || e.name) + '. Pick another, or check camera permission.');
+  }
+  opening = false;
+}
+async function listCameras(current) {
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const s = $('#cams'); s.textContent = '';
+  cams.forEach((c, i) => s.add(new Option(c.label || 'Camera ' + (i + 1), c.deviceId)));
+  s.value = current;
+  return cams;
+}
+// Many phones expose one back camera and reach the other lenses through zoom.
+async function setupZoom(track) {
+  const z = track.getCapabilities?.().zoom, box = $('#lensBox'), el = $('#lens');
+  box.hidden = !z || z.max <= z.min;
+  if (box.hidden) return;
+  const apply = async val => {
+    try { await track.applyConstraints({ advanced: [{ zoom: val }] }); el.value = val; $('#lensVal').textContent = (+val).toFixed(1) + 'x'; }
+    catch { say('This camera would not change zoom.'); }
+  };
+  el.min = z.min; el.max = z.max; el.step = z.step || 0.1;
+  el.oninput = () => apply(+el.value);
+  await apply(Math.min(z.max, Math.max(z.min, 1)));   // start at 1x, not ultra-wide
+}
+$('#camBtn').onclick = () => startCamera();
+$('#flip').onclick = () => startCamera({ side: facing === 'user' ? 'environment' : 'user' });
+$('#cams').onchange = e => { if (e.target.value) startCamera({ id: e.target.value }); };
 $('#shoot').onclick = async () => {
-  if (busy) return; busy = true; $('#shoot').disabled = true;
+  if (busy || opening) return; busy = true; $('#shoot').disabled = true;
+  const lock = on => ['#camBtn', '#flip', '#cams'].forEach(q => { $(q).disabled = on; });
+  lock(true);
   if (photos.length >= slots()) { photos = []; showThumbs(); draw(); }
   const v = $('#video');
   try {
@@ -182,12 +229,12 @@ $('#shoot').onclick = async () => {
     $('#count').textContent = '📸';
     const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
     const g = c.getContext('2d');
-    if (facing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); }
+    if (mirrored) { g.translate(c.width, 0); g.scale(-1, 1); }
     if (!c.width) throw new Error('no picture');
     g.drawImage(v, 0, 0); addPhoto(c); await sleep(700);
   }
   } catch { say('Camera stopped. Tap Start camera and try again.'); }
-  $('#count').textContent = ''; busy = false; $('#shoot').disabled = false;
+  $('#count').textContent = ''; busy = false; $('#shoot').disabled = false; lock(false);
 };
 $('#clear').onclick = () => { photos = []; selected = 0; showThumbs(); draw(); say(''); };
 
