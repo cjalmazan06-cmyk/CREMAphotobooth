@@ -113,7 +113,8 @@ details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
     <label class="f">Contrast<input data-k="contrast" type="range" min="-60" max="100"></label>
     <label class="f">Darkness (cat printers only)<input data-k="energy" type="range" min="4000" max="40000" step="1000"></label>
     <label class="f">Send speed: delay between packets in ms (raise if print is garbled)<input data-k="pace" type="range" min="0" max="80"></label>
-    <label class="f">Blank feed after print (dots)<input data-k="feed" type="range" min="0" max="240" step="8"></label>
+    <label class="f">Bottom space in mm (raise if the last text is cut off)<input data-k="tail" type="range" min="0" max="40"></label>
+    <label class="f">Extra paper feed after print (dots)<input data-k="feed" type="range" min="0" max="240" step="8"></label>
     <label class="f">Custom Bluetooth service ID (only if your printer is not detected)<input data-k="uuid" type="text" placeholder="e.g. 0000fff0-0000-1000-8000-00805f9b34fb"></label>
     <div class="row"><button id="serial">Connect paired / USB printer (serial)</button><button id="test">Test print</button></div>
   </details>
@@ -127,6 +128,7 @@ details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
       <label>Copies <input id="copies" type="number" min="1" max="10" value="1" style="width:80px"></label>
       <button id="print" class="primary" style="flex:1">Print</button>
     </div>
+    <label class="f">Bottom space: <span id="tailVal"></span> mm<input data-k="tail" type="range" min="0" max="40"></label>
     <div class="row"><button id="png">Save image</button><button id="sys">System print</button></div>
     <div id="msg" role="status"></div>
   </section>

@@ -1,4 +1,4 @@
-const CACHE = 'photobooth-v4';
+const CACHE = 'photobooth-v5';
 const FILES = ['./', 'index.html', 'app.js', 'printer.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(

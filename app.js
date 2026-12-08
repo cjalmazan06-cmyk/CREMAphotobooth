@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, enhance: true, sharp: 6, pace: 20, feed: 96, uuid: '' };
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo'];
 
 const store = {
@@ -152,7 +152,7 @@ function draw() {
     p.width = r.w; p.height = r.h; p.getContext('2d').putImageData(r.image, 0, 0);
   });
 }
-function changed() { store.set('pb.cfg', cfg); draw(); }
+function changed() { store.set('pb.cfg', cfg); syncInputs(); draw(); }
 
 /* ---------- photos ---------- */
 function addPhoto(img) {
@@ -289,6 +289,7 @@ function showRows() {
   });
 }
 function syncInputs() {
+  $('#tailVal').textContent = cfg.tail;
   document.querySelectorAll('[data-k]').forEach(el => {
     if (el.type === 'checkbox') el.checked = cfg[el.dataset.k]; else el.value = cfg[el.dataset.k];
   });
@@ -352,12 +353,18 @@ async function connect(how) {
 }
 $('#connect').onclick = () => connect(() => Printer.bluetooth(cfg.uuid, () => { $('#status').textContent = 'Printer disconnected (reconnects on print)'; }));
 $('#serial').onclick = () => connect(() => Printer.serial());
+// Blank rows are part of the picture (8 dots = 1 mm), so the last text clears the tear bar.
+function padBottom(m) {
+  const h = m.h + (+cfg.tail) * 8, px = new Uint8Array(m.w * h);
+  px.set(m.px);
+  return { w: m.w, h, px };
+}
 const encode = m => cfg.proto === 'cat' ? catprinter(m, +cfg.feed, +cfg.energy) : escpos(m, +cfg.feed);
 async function send(mono, copies) {
   if (!Printer.link) return say('Connect a printer first, or use System print.');
   if (busy) return; busy = true; $('#print').disabled = $('#test').disabled = true;
   try {
-    const bytes = encode(mono);
+    const bytes = encode(padBottom(mono));
     for (let i = 0; i < copies; i++) { say(`Printing ${i + 1} of ${copies}…`); await Printer.link.send(bytes, +cfg.pace); await sleep(800); }
     say('Sent to printer.');
   } catch (e) { say('Print failed: ' + e.message); }
