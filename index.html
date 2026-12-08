@@ -44,7 +44,7 @@ body.booth>header,body.booth>main{display:none}
 body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;min-height:100dvh;padding:20px;text-align:center}
 #booth>*{width:100%;max-width:520px;margin:0}
 #booth h2{font-size:32px}
-#booth .brand{font:700 22px Georgia,serif;color:var(--acc);user-select:none;-webkit-user-select:none;touch-action:none;padding:8px}
+#booth .brand{font:700 22px Georgia,serif;color:var(--acc);user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:pointer;padding:12px}
 #booth button{min-height:60px;font-size:19px;border-radius:18px}
 #booth .big{min-height:88px;font-size:26px;background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
 #booth .on{border:3px solid var(--acc);font-weight:700}
@@ -69,7 +69,7 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
   <section class="card">
     <h2>Ready for customers?</h2>
     <div class="row" style="margin:0"><button id="boothBtn" class="primary" style="flex:1;min-height:60px">Start booth mode</button><button id="pinBtn">Staff PIN</button></div>
-    <p style="font-size:13px;color:var(--mut);margin:8px 0 0">Connect the printer first. To come back here, press and hold the shop name for 2 seconds.</p>
+    <p style="font-size:13px;color:var(--mut);margin:8px 0 0">Connect the printer first. To come back here, double tap the shop name.</p>
   </section>
   <section class="card">
     <h2>1. Photos</h2>

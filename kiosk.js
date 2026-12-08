@@ -11,7 +11,7 @@ const button = (text, onclick, cls = '') => el('button', { textContent: text, on
 function show(name, title, ...kids) {
   screen = name; clearTimeout(idle);
   const brand = el('div', { className: 'brand', textContent: cfg.title || 'Photobooth' });
-  holdToExit(brand);
+  doubleTapToExit(brand);
   if (!kids.includes(stage)) $('#camHome').append(stage);   // never drop the camera view from the page
   root.replaceChildren(brand, el('h2', { textContent: title }), ...kids);
   const wait = { layout: 60, ready: 120, review: 90, done: 10 }[name];
@@ -78,12 +78,13 @@ async function printIt() {
 }
 function done() { stopCamera(); show('done', 'Thank you!', el('p', { textContent: 'Enjoy your photos.' }), button('Done', home, 'big')); }
 
-// Staff exit: press and hold the shop name for 2 seconds.
-function holdToExit(target) {
-  let t = 0;
-  target.onpointerdown = () => { t = setTimeout(exit, 2000); };
-  target.onpointerup = target.onpointerleave = target.onpointercancel = () => clearTimeout(t);
-  target.oncontextmenu = e => e.preventDefault();
+// Staff exit: double tap the shop name.
+let lastTap = 0;
+function doubleTapToExit(target) {
+  target.onpointerup = () => {
+    const now = Date.now();
+    if (now - lastTap < 500) { lastTap = 0; setTimeout(exit, 50); } else lastTap = now;
+  };
 }
 async function enter() {
   staffRows = structuredClone(cfg.rows); store.set('pb.staffRows', staffRows);
