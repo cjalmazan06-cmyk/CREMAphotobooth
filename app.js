@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, pace: 20, feed: 96, uuid: '' };
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, enhance: true, sharp: 6, pace: 20, feed: 96, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo'];
 
 const store = {
@@ -69,7 +69,7 @@ function render() {
     }
     g.restore();
   });
-  const mono = dither(g.getImageData(0, 0, W, c.height), boxes.map(b => ({ ...b, y: b.y + top })));
+  const mono = dither(g.getImageData(0, 0, W, c.height), boxes.map((b, i) => ({ ...b, y: b.y + top, filled: !!photos[i] })));
   // second pass: paint the dithered result back, then draw borders and footer on top
   const img = g.createImageData(W, c.height);
   mono.forEach((v, i) => { const s = v ? 0 : 255; img.data.set([s, s, s, 255], i * 4); });
@@ -86,13 +86,45 @@ function render() {
   for (let i = 0; i < px.length; i++) px[i] = final.data[i * 4] < 128 ? 1 : 0;
   return { w: W, h: final.height, px, image: final };
 }
+// Auto assist, per photo: fix exposure, lift shadowed faces, then add local contrast and edge detail.
+function boxBlur(src, w, h, r) {
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  const pass = (a, b, len, lines, step, jump) => {
+    for (let l = 0; l < lines; l++) {
+      const at = i => a[l * jump + Math.max(0, Math.min(len - 1, i)) * step];
+      let sum = 0; for (let i = -r; i <= r; i++) sum += at(i);
+      for (let i = 0; i < len; i++) { b[l * jump + i * step] = sum / (2 * r + 1); sum += at(i + r + 1) - at(i - r); }
+    }
+  };
+  pass(src, tmp, w, h, 1, w); pass(tmp, out, h, w, w, 1);
+  return out;
+}
+function enhance(lum, W, b, sharp) {
+  const { w, h } = b, p = new Float32Array(w * h), hist = new Uint32Array(256);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = lum[(b.y + y) * W + b.x + x]; p[y * w + x] = v; hist[Math.max(0, Math.min(255, Math.round(v)))]++;
+  }
+  const level = q => { let n = 0, i = 0; while (i < 255 && (n += hist[i]) < q * w * h) i++; return i; };
+  let lo = level(.01), hi = level(.99);
+  if (hi - lo < 80) { const mid = (hi + lo) / 2; lo = mid - 40; hi = mid + 40; }   // don't blow up flat scenes
+  const median = Math.max(.05, Math.min(.95, (level(.5) - lo) / (hi - lo)));
+  const gamma = Math.max(.6, Math.min(1.3, Math.log(.58) / Math.log(median)));
+  for (let i = 0; i < p.length; i++) p[i] = 255 * Math.pow(Math.max(0, Math.min(1, (p[i] - lo) / (hi - lo))), gamma);
+  const wide = boxBlur(p, w, h, Math.max(4, Math.round(w / 24))), fine = boxBlur(p, w, h, 1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    lum[(b.y + y) * W + b.x + x] = Math.max(0, Math.min(255, p[i] + .35 * (p[i] - wide[i]) + sharp / 10 * (p[i] - fine[i])));
+  }
+}
 function dither(data, photoBoxes) {
   const { width: w, height: h } = data, d = data.data;
   const lum = new Float32Array(w * h), inPhoto = new Uint8Array(w * h);
   for (const b of photoBoxes) for (let y = b.y; y < b.y + b.h; y++) inPhoto.fill(1, y * w + b.x, y * w + b.x + b.w);
   const f = (259 * (+cfg.contrast + 255)) / (255 * (259 - cfg.contrast));
+  for (let i = 0; i < w * h; i++) lum[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
+  if (cfg.enhance) for (const b of photoBoxes) if (b.filled) enhance(lum, w, b, +cfg.sharp);
   for (let i = 0; i < w * h; i++) {
-    let v = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
+    let v = lum[i];
     if (inPhoto[i]) v = Math.max(0, Math.min(255, f * (v - 128) + 128 + +cfg.bright));
     lum[i] = v;
   }
