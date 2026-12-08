@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, flash: true, autosave: true, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, showCode: true, prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo'];
 
 const store = {
@@ -23,6 +23,22 @@ let cfg = { ...DEFAULTS, ...store.get('pb.cfg', {}) };
 let photos = [], selected = 0, logoImg = null, stream = null, facing = 'user', busy = false;
 const say = t => { $('#msg').textContent = t; };
 const slots = () => cfg.rows.reduce((n, r) => n + r.n, 0);
+
+/* ---------- photo code ---------- */
+// One code per strip, e.g. CR-261209-K7Q4. It stays the same for copies and re-saves
+// and changes as soon as a new picture is added. No 0/O or 1/I/L, so it is easy to read out.
+let code = '';
+function photoCode() {
+  if (!code) {
+    const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ', d = new Date(), p = n => String(n).padStart(2, '0');
+    const tail = () => Array.from(crypto.getRandomValues(new Uint32Array(5)), n => A[n % A.length]).join('');
+    const prefix = String(cfg.prefix).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    const head = `${prefix ? prefix + '-' : ''}${p(d.getFullYear() % 100)}${p(d.getMonth() + 1)}${p(d.getDate())}-`;
+    const used = store.get('pb.codes', []);
+    do { code = head + tail(); } while (used.includes(code));   // never repeat a saved code on this device
+  }
+  return code;
+}
 
 /* ---------- rendering ---------- */
 function roundRect(g, x, y, w, h, r) {
@@ -73,7 +89,8 @@ function renderColor(height) {
   });
   y = top + grid + 12;
   if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
-  if (cfg.date) textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
+  if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
+  if (cfg.showCode) textLine(g, photoCode(), Math.round(18 * S), W, y, true);
   return c;
 }
 // Photos are dithered; text, logo edges and borders stay solid.
@@ -111,6 +128,7 @@ function render() {
   y = top + height + 12;
   if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
   if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
+  if (cfg.showCode) y += textLine(g, photoCode(), Math.round(18 * S), W, y, true);
   const final = g.getImageData(0, 0, W, Math.ceil(y + 8));
   const px = new Uint8Array(W * final.height);
   for (let i = 0; i < px.length; i++) px[i] = final.data[i * 4] < 128 ? 1 : 0;
@@ -187,6 +205,7 @@ function changed() { store.set('pb.cfg', cfg); syncInputs(); draw(); }
 /* ---------- photos ---------- */
 function addPhoto(img) {
   if (photos.length >= slots()) return say('All slots are filled. Remove a photo or add a row.');
+  code = '';
   photos.push({ img, zoom: 1, x: .5, y: .5 }); selected = photos.length - 1; showThumbs(); draw();
 }
 function showThumbs() {
@@ -303,7 +322,7 @@ $('#shoot').onclick = async () => {
   const lock = on => ['#camBtn', '#flip', '#cams'].forEach(q => { $(q).disabled = on; });
   lock(true);
   if (photos.length >= slots()) { photos = []; showThumbs(); draw(); }
-  const v = $('#video'), session = stamp();
+  const v = $('#video');
   say(''); noTorch = false;
   try {
   while (photos.length < slots()) {
@@ -319,7 +338,7 @@ $('#shoot').onclick = async () => {
     } finally { flashOff(); }
     await sleep(700);
   }
-    if (cfg.autosave) { await saveStrip(session); say('Print and colour strips saved to Downloads.'); }
+    if (cfg.autosave) { await saveStrip(); say(`Saved ${photoCode()} to Downloads.`); }
     if (noTorch) say('No flash fired: the browser cannot use one on this camera. Try another back camera.');
   } catch { say('Camera stopped. Tap Start camera and try again.'); }
   $('#count').textContent = ''; busy = false; $('#shoot').disabled = false; lock(false);
@@ -327,8 +346,6 @@ $('#shoot').onclick = async () => {
 $('#clear').onclick = () => { photos = []; selected = 0; showThumbs(); draw(); say(''); };
 
 /* ---------- auto save ---------- */
-const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
 function saveCanvas(canvas, name, type) {
   return new Promise(done => canvas.toBlob(blob => {
     if (!blob) { say('Could not save ' + name); return done(); }
@@ -336,11 +353,13 @@ function saveCanvas(canvas, name, type) {
     setTimeout(() => URL.revokeObjectURL(url), 10000); done();
   }, type, .92));
 }
-async function saveStrip(session) {
-  const r = render(), c = document.createElement('canvas');
+async function saveStrip() {
+  const name = photoCode(), r = render(), c = document.createElement('canvas');
+  const used = store.get('pb.codes', []);
+  if (!used.includes(name)) store.set('pb.codes', [...used, name].slice(-5000));
   c.width = r.w; c.height = r.h; c.getContext('2d').putImageData(r.image, 0, 0);
-  await saveCanvas(c, `crema-${session}-strip-print.png`, 'image/png');
-  await saveCanvas(renderColor(r.h), `crema-${session}-strip-color.jpg`, 'image/jpeg');
+  await saveCanvas(c, `${name}-print.png`, 'image/png');
+  await saveCanvas(renderColor(r.h), `${name}.jpg`, 'image/jpeg');
 }
 
 /* ---------- layout editor ---------- */
@@ -370,6 +389,7 @@ function syncInputs() {
 document.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input', () => {
   const k = el.dataset.k;
   cfg[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
+  if (k === 'prefix') code = '';
   if (k === 'proto' && cfg.proto === 'cat') { cfg.width = '384'; syncInputs(); }
   if (k === 'width' && cfg.width !== '384' && cfg.proto === 'cat') { cfg.width = '384'; syncInputs(); say('Cat printers are 58 mm only.'); }
   changed();
@@ -457,7 +477,7 @@ $('#test').onclick = () => {
 };
 $('#png').onclick = async () => {
   if (!photos.length) return say('Take or upload a photo first.');
-  await saveStrip(stamp()); say('Print and colour strips saved to Downloads.');
+  await saveStrip(); say(`Saved ${photoCode()} to Downloads.`);
 };
 $('#sys').onclick = () => window.print();
 

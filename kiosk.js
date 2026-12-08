@@ -87,7 +87,7 @@ async function printIt() {
   show('printing', 'Printing…', el('p', { textContent: 'Please wait until the paper stops, then tear it off.' }));
   if (await send(m, copies)) done(); else review('Printing did not work. Try again or ask our staff.');
 }
-function done() { stopCamera(); show('done', 'Thank you!', el('p', { textContent: 'Enjoy your photos.' }), button('Done', home, 'big')); }
+function done() { stopCamera(); show('done', 'Thank you!', el('p', { textContent: 'Enjoy your photos.' }), el('p', { className: 'code', textContent: 'Your photo code: ' + photoCode() }), button('Done', home, 'big')); }
 
 // Staff exit: double tap the shop name.
 let lastTap = 0;
