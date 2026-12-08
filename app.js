@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, autosave: true, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, flash: true, autosave: true, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo'];
 
 const store = {
@@ -279,25 +279,48 @@ async function setupZoom(track) {
 $('#camBtn').onclick = () => startCamera();
 $('#flip').onclick = () => startCamera({ side: facing === 'user' ? 'environment' : 'user' });
 $('#cams').onchange = e => { if (e.target.value) startCamera({ id: e.target.value }); };
+// Flash: rear light for the back camera, a white screen for the front camera or a webcam.
+// Returns a function that switches it off again.
+let noTorch = false;
+async function flashOn() {
+  if (!cfg.flash) return () => {};
+  if (facing !== 'environment') {
+    $('#flash').hidden = false; await sleep(900);     // give the camera time to adjust exposure
+    return () => { $('#flash').hidden = true; };
+  }
+  const track = stream?.getVideoTracks()[0];
+  // Send the current zoom along with the light, so toggling it cannot jump back to the wide lens.
+  const zoom = track?.getSettings?.().zoom, light = torch => ({ advanced: [zoom ? { torch, zoom } : { torch }] });
+  try {
+    if (!track?.getCapabilities?.().torch) throw new Error('no torch');
+    await track.applyConstraints(light(true));
+  } catch { noTorch = true; return () => {}; }
+  await sleep(900);
+  return () => { track.applyConstraints(light(false)).catch(() => {}); };
+}
 $('#shoot').onclick = async () => {
   if (busy || opening) return; busy = true; $('#shoot').disabled = true;
   const lock = on => ['#camBtn', '#flip', '#cams'].forEach(q => { $(q).disabled = on; });
   lock(true);
   if (photos.length >= slots()) { photos = []; showThumbs(); draw(); }
   const v = $('#video'), session = stamp();
-  say('');
+  say(''); noTorch = false;
   try {
   while (photos.length < slots()) {
     for (let s = +$('#delay').value; s > 0; s--) { $('#count').textContent = s; await sleep(1000); }
     $('#count').textContent = '📸';
+    const flashOff = await flashOn();
+    try {
     const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
     const g = c.getContext('2d');
     if (mirrored) { g.translate(c.width, 0); g.scale(-1, 1); }
     if (!c.width) throw new Error('no picture');
     g.drawImage(v, 0, 0); addPhoto(c);
+    } finally { flashOff(); }
     await sleep(700);
   }
     if (cfg.autosave) { await saveStrip(session); say('Print and colour strips saved to Downloads.'); }
+    if (noTorch) say('No flash fired: the browser cannot use one on this camera. Try another back camera.');
   } catch { say('Camera stopped. Tap Start camera and try again.'); }
   $('#count').textContent = ''; busy = false; $('#shoot').disabled = false; lock(false);
 };
