@@ -44,6 +44,38 @@ function layoutBoxes(W) {
   }
   return { boxes, height: Math.max(0, y - cfg.gap) };
 }
+function drawPhoto(g, p, b, top) {
+  const k = Math.max(b.w / p.img.width, b.h / p.img.height) * p.zoom, sw = b.w / k, sh = b.h / k;
+  g.drawImage(p.img, (p.img.width - sw) * p.x, (p.img.height - sh) * p.y, sw, sh, b.x, top + b.y, b.w, b.h);
+}
+// Same layout as the print, drawn about 1600 px wide in full colour with no dithering.
+function renderColor(height) {
+  const W = +cfg.width, S = W / 384, K = 1600 / W, { boxes, height: grid } = layoutBoxes(W);
+  const c = document.createElement('canvas'); c.width = 1600; c.height = Math.round(height * K);
+  const g = c.getContext('2d'); g.scale(K, K); g.imageSmoothingQuality = 'high';
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, height);
+  let y = 12;
+  if (logoImg) {
+    const w = Math.min(W * .6, logoImg.width), h = Math.round(logoImg.height * w / logoImg.width);
+    g.drawImage(logoImg, (W - w) / 2, y, w, h); y += h + 10;
+  }
+  if (cfg.title) y += textLine(g, cfg.title, Math.round(40 * S), W, y, true) + 4;
+  const top = y;
+  boxes.forEach((b, i) => {
+    g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, cfg.radius); g.clip();
+    if (photos[i]) drawPhoto(g, photos[i], b, top);
+    else { g.fillStyle = '#ddd'; g.fillRect(b.x, top + b.y, b.w, b.h); }
+    g.restore();
+    if (cfg.border) {
+      g.lineWidth = +cfg.border; g.strokeStyle = '#000';
+      roundRect(g, b.x + cfg.border / 2, top + b.y + cfg.border / 2, b.w - cfg.border, b.h - cfg.border, cfg.radius); g.stroke();
+    }
+  });
+  y = top + grid + 12;
+  if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
+  if (cfg.date) textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
+  return c;
+}
 // Photos are dithered; text, logo edges and borders stay solid.
 function render() {
   const W = +cfg.width, S = W / 384, { boxes, height } = layoutBoxes(W);
@@ -59,9 +91,7 @@ function render() {
     g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, cfg.radius); g.clip();
     const p = photos[i];
     if (p) {
-      const k = Math.max(b.w / p.img.width, b.h / p.img.height) * p.zoom;
-      const sw = b.w / k, sh = b.h / k;
-      g.drawImage(p.img, (p.img.width - sw) * p.x, (p.img.height - sh) * p.y, sw, sh, b.x, top + b.y, b.w, b.h);
+      drawPhoto(g, p, b, top);
     } else {
       g.fillStyle = '#ddd'; g.fillRect(b.x, top + b.y, b.w, b.h);
       g.fillStyle = '#000'; g.font = `${Math.round(28 * S)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -180,7 +210,7 @@ for (const [id, k] of [['zoom', 'zoom'], ['px', 'x'], ['py', 'y']])
   $('#' + id).oninput = e => { if (photos[selected]) { photos[selected][k] = +e.target.value; draw(); } };
 
 const loadImage = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-function downscale(img, max = 1400) {
+function downscale(img, max = 2400) {
   const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c;
@@ -197,7 +227,7 @@ $('#upload').onchange = async e => {
 // pick = {id} for one specific camera, or {side:'user'|'environment'}
 let mirrored = true, opening = false;
 async function openStream(pick) {
-  const size = { width: { ideal: 1280 }, height: { ideal: 960 } };
+  const size = { width: { ideal: 1920 }, height: { ideal: 1440 } };
   const want = pick.id ? [{ deviceId: { exact: pick.id } }] : [{ facingMode: { exact: pick.side } }, { facingMode: pick.side }];
   let error;
   for (const w of want) {
@@ -265,10 +295,9 @@ $('#shoot').onclick = async () => {
     if (mirrored) { g.translate(c.width, 0); g.scale(-1, 1); }
     if (!c.width) throw new Error('no picture');
     g.drawImage(v, 0, 0); addPhoto(c);
-    if (cfg.autosave) await saveCanvas(c, `crema-${session}-photo${photos.length}.jpg`, 'image/jpeg');
     await sleep(700);
   }
-    if (cfg.autosave) { await saveStrip(session); say('Photos and strip saved to Downloads.'); }
+    if (cfg.autosave) { await saveStrip(session); say('Print and colour strips saved to Downloads.'); }
   } catch { say('Camera stopped. Tap Start camera and try again.'); }
   $('#count').textContent = ''; busy = false; $('#shoot').disabled = false; lock(false);
 };
@@ -284,10 +313,11 @@ function saveCanvas(canvas, name, type) {
     setTimeout(() => URL.revokeObjectURL(url), 10000); done();
   }, type, .92));
 }
-function saveStrip(session) {
+async function saveStrip(session) {
   const r = render(), c = document.createElement('canvas');
   c.width = r.w; c.height = r.h; c.getContext('2d').putImageData(r.image, 0, 0);
-  return saveCanvas(c, `crema-${session}-strip.png`, 'image/png');
+  await saveCanvas(c, `crema-${session}-strip-print.png`, 'image/png');
+  await saveCanvas(renderColor(r.h), `crema-${session}-strip-color.jpg`, 'image/jpeg');
 }
 
 /* ---------- layout editor ---------- */
@@ -402,7 +432,10 @@ $('#test').onclick = () => {
     px[y * w + x] = x < 4 || x >= w - 4 || y < 4 || y >= h - 4 || (y > 30 && y < 90 && ((x >> 4) + (y >> 4)) % 2) ? 1 : 0;
   send({ w, h, px }, 1);
 };
-$('#png').onclick = () => download(`photobooth-${Date.now()}.png`, $('#preview').toDataURL());
+$('#png').onclick = async () => {
+  if (!photos.length) return say('Take or upload a photo first.');
+  await saveStrip(stamp()); say('Print and colour strips saved to Downloads.');
+};
 $('#sys').onclick = () => window.print();
 
 syncInputs(); showRows(); showSaved(); draw();

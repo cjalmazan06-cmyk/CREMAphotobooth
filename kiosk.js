@@ -25,7 +25,7 @@ function home() {
   reset(); stopCamera();
   show('home', 'Take a photo strip!',
     button('Tap to start', layouts, 'big'),
-    el('p', { textContent: cfg.autosave ? 'A copy of your photos is saved on this device by the shop.' : '' }));
+    el('p', { textContent: cfg.autosave ? 'A copy of your photo strip is saved on this device by the shop.' : '' }));
 }
 function layouts() {
   const cards = LAYOUTS.map((key, i) => {
