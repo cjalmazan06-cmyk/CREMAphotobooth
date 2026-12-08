@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3b2a20">
+<title>Crema Photobooth</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--bg:#f6f0e7;--card:#fffdf9;--ink:#33241b;--mut:#85756a;--line:#e4d9ca;--acc:#8a4b2a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+header{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px;background:#3b2a20;color:#fff;flex-wrap:wrap}
+h1{font:600 20px Georgia,serif;margin:0}h2{font:600 17px Georgia,serif;margin:0 0 10px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,420px);gap:14px;padding:14px;max-width:1100px;margin:auto}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:14px}
+button,select,input,.btn{font:inherit;min-height:46px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:8px 14px;max-width:100%}
+button,.btn{cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:disabled{opacity:.45}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+label.f{display:block;font-size:13px;color:var(--mut);margin-top:10px}
+label.f>input,label.f>select{display:block;width:100%;margin-top:3px;color:var(--ink)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc)}
+.chk{display:flex;gap:8px;align-items:center;min-height:44px}.chk input{min-height:0;width:22px;height:22px}
+video{width:100%;border-radius:14px;background:#000;display:none}
+video.mirror{transform:scaleX(-1)}
+.stage{position:relative}
+#count{position:absolute;inset:0;display:grid;place-items:center;font-size:110px;color:#fff;text-shadow:0 2px 14px #000;pointer-events:none}
+#thumbs{display:flex;gap:8px;overflow-x:auto;margin-top:10px}
+.th{flex:0 0 96px}.th canvas{width:96px;height:96px;object-fit:cover;border-radius:10px;border:3px solid transparent}
+.th.sel canvas{border-color:var(--acc)}.th button{min-height:38px;padding:2px 9px}
+#preview{display:block;width:100%;max-width:384px;margin:auto;background:#fff;box-shadow:0 4px 18px #0002;image-rendering:pixelated}
+.side{position:sticky;top:10px;align-self:start}
+@media(max-width:760px){.side{position:static}}
+.lr{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:8px}
+details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
+#status,#msg{font-size:14px}#msg{color:var(--mut);min-height:20px;margin-top:8px}
+@media print{body{background:#fff}header,main>div:first-child,.side .row,#msg,.side h2{display:none}main{display:block;padding:0}.card{border:0;padding:0}#preview{box-shadow:none;width:54mm;max-width:100%;margin:0}.side{position:static}@page{margin:0}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Crema Photobooth</h1>
+  <div class="row" style="margin:0">
+    <span id="status">No printer</span>
+    <button id="connect" class="primary">Find Bluetooth printer</button>
+  </div>
+</header>
+<main>
+<div>
+  <section class="card">
+    <h2>1. Photos</h2>
+    <div class="stage"><video id="video" playsinline muted></video><div id="count"></div></div>
+    <div class="row">
+      <button id="camBtn">Start camera</button>
+      <button id="flip">Switch camera</button>
+      <button id="shoot" class="primary" disabled>Take photos</button>
+      <label class="btn">Upload<input id="upload" type="file" accept="image/*" multiple hidden></label>
+      <button id="clear">New session</button>
+    </div>
+    <div class="row">
+      <label>Countdown <select id="delay"><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option></select></label>
+    </div>
+    <div id="thumbs"></div>
+    <div id="adjust" hidden>
+      <label class="f">Zoom<input id="zoom" type="range" min="1" max="3" step="0.05"></label>
+      <label class="f">Move left / right<input id="px" type="range" min="0" max="1" step="0.02"></label>
+      <label class="f">Move up / down<input id="py" type="range" min="0" max="1" step="0.02"></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Layout</h2>
+    <label class="f">Preset<select id="preset"></select></label>
+    <div id="rows"></div>
+    <div class="row"><button id="addRow">+ Add row</button></div>
+    <label class="f">Space between photos<input data-k="gap" type="range" min="0" max="40"></label>
+    <label class="f">Side margin<input data-k="margin" type="range" min="0" max="48"></label>
+    <label class="f">Photo border<input data-k="border" type="range" min="0" max="10"></label>
+    <label class="f">Rounded corners<input data-k="radius" type="range" min="0" max="48"></label>
+    <label class="f">Header text<input data-k="title" type="text"></label>
+    <label class="f">Footer text<input data-k="footer" type="text"></label>
+    <label class="f">Font<select data-k="font"><option value="Georgia,serif">Serif</option><option value="system-ui,sans-serif">Sans</option><option value="monospace">Typewriter</option><option value="cursive">Script</option></select></label>
+    <label class="chk"><input data-k="date" type="checkbox"> Print date and time</label>
+    <div class="row">
+      <label class="btn">Add logo<input id="logo" type="file" accept="image/*" hidden></label>
+      <button id="noLogo">Remove logo</button>
+    </div>
+    <div class="row">
+      <select id="saved"></select>
+      <button id="save">Save layout</button>
+      <button id="del">Delete</button>
+    </div>
+    <div class="row">
+      <button id="export">Export layouts</button>
+      <label class="btn">Import<input id="import" type="file" accept=".txt,.json" hidden></label>
+    </div>
+  </section>
+
+  <details class="card">
+    <summary>Printer settings</summary>
+    <label class="f">Printer type (command language)<select data-k="proto"><option value="escpos">ESC/POS (most receipt printers)</option><option value="cat">Mini "cat" printer (GB01, GB03, MX series)</option></select></label>
+    <label class="f">Paper width<select data-k="width"><option value="384">58 mm (384 dots)</option><option value="576">80 mm (576 dots)</option></select></label>
+    <label class="f">Photo style<select data-k="dither"><option value="floyd">Smooth (Floyd-Steinberg)</option><option value="atkinson">Crisp (Atkinson)</option><option value="bayer">Retro dots (ordered)</option><option value="threshold">Pure black and white</option></select></label>
+    <label class="f">Brightness<input data-k="bright" type="range" min="-80" max="80"></label>
+    <label class="f">Contrast<input data-k="contrast" type="range" min="-60" max="100"></label>
+    <label class="f">Darkness (cat printers only)<input data-k="energy" type="range" min="4000" max="40000" step="1000"></label>
+    <label class="f">Send speed: delay between packets in ms (raise if print is garbled)<input data-k="pace" type="range" min="0" max="80"></label>
+    <label class="f">Blank feed after print (dots)<input data-k="feed" type="range" min="0" max="240" step="8"></label>
+    <label class="f">Custom Bluetooth service ID (only if your printer is not detected)<input data-k="uuid" type="text" placeholder="e.g. 0000fff0-0000-1000-8000-00805f9b34fb"></label>
+    <div class="row"><button id="serial">Connect paired / USB printer (serial)</button><button id="test">Test print</button></div>
+  </details>
+</div>
+
+<div class="side">
+  <section class="card">
+    <h2>Print preview</h2>
+    <canvas id="preview" width="384" height="400"></canvas>
+    <div class="row">
+      <label>Copies <input id="copies" type="number" min="1" max="10" value="1" style="width:80px"></label>
+      <button id="print" class="primary" style="flex:1">Print</button>
+    </div>
+    <div class="row"><button id="png">Save image</button><button id="sys">System print</button></div>
+    <div id="msg" role="status"></div>
+  </section>
+</div>
+</main>
+<script src="printer.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

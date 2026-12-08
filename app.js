@@ -1,0 +1,302 @@
+const $ = s => document.querySelector(s);
+// A layout is a list of rows: n = photos side by side, h = row height as a fraction of its photo width.
+const PRESETS = {
+  'Classic strip (3)': [[1, .75], [1, .75], [1, .75]],
+  'Long strip (4)': [[1, .75], [1, .75], [1, .75], [1, .75]],
+  'Single portrait': [[1, 1.35]],
+  'Grid 2 x 2': [[2, 1], [2, 1]],
+  'Hero + 2': [[1, 1], [2, 1]],
+  '2 + Hero': [[2, 1], [1, .75]],
+  'Contact sheet (6)': [[2, 1], [2, 1], [2, 1]]
+};
+const toRows = p => p.map(([n, h]) => ({ n, h }));
+const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
+  title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, pace: 20, feed: 96, uuid: '' };
+const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo'];
+
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { say('Could not save on this device (storage full or blocked).'); } }
+};
+let cfg = { ...DEFAULTS, ...store.get('pb.cfg', {}) };
+let photos = [], selected = 0, logoImg = null, stream = null, facing = 'user', busy = false;
+const say = t => { $('#msg').textContent = t; };
+const slots = () => cfg.rows.reduce((n, r) => n + r.n, 0);
+
+/* ---------- rendering ---------- */
+function roundRect(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+function textLine(g, text, size, W, y, bold) {
+  do { g.font = `${bold ? 'bold ' : ''}${size}px ${cfg.font}`; } while (g.measureText(text).width > W - 16 && --size > 10);
+  g.fillStyle = '#000'; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(text, W / 2, y);
+  return Math.round(size * 1.35);
+}
+function layoutBoxes(W) {
+  const inner = W - cfg.margin * 2; let y = 0; const boxes = [];
+  for (const r of cfg.rows) {
+    const w = Math.floor((inner - cfg.gap * (r.n - 1)) / r.n), h = Math.round(w * r.h);
+    for (let i = 0; i < r.n; i++) boxes.push({ x: cfg.margin + i * (w + cfg.gap), y, w, h });
+    y += h + cfg.gap;
+  }
+  return { boxes, height: Math.max(0, y - cfg.gap) };
+}
+// Photos are dithered; text, logo edges and borders stay solid.
+function render() {
+  const W = +cfg.width, S = W / 384, { boxes, height } = layoutBoxes(W);
+  const logoW = logoImg ? Math.min(W * .6, logoImg.width) : 0, logoH = logoImg ? Math.round(logoImg.height * logoW / logoImg.width) : 0;
+  const c = document.createElement('canvas'); c.width = W; c.height = Math.ceil(height + logoH + 260 * S);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  let y = 12;
+  if (logoImg) { g.drawImage(logoImg, (W - logoW) / 2, y, logoW, logoH); y += logoH + 10; }
+  if (cfg.title) y += textLine(g, cfg.title, Math.round(40 * S), W, y, true) + 4;
+  const top = y;
+  boxes.forEach((b, i) => {
+    g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, cfg.radius); g.clip();
+    const p = photos[i];
+    if (p) {
+      const k = Math.max(b.w / p.img.width, b.h / p.img.height) * p.zoom;
+      const sw = b.w / k, sh = b.h / k;
+      g.drawImage(p.img, (p.img.width - sw) * p.x, (p.img.height - sh) * p.y, sw, sh, b.x, top + b.y, b.w, b.h);
+    } else {
+      g.fillStyle = '#ddd'; g.fillRect(b.x, top + b.y, b.w, b.h);
+      g.fillStyle = '#000'; g.font = `${Math.round(28 * S)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(i + 1, b.x + b.w / 2, top + b.y + b.h / 2);
+    }
+    g.restore();
+  });
+  const mono = dither(g.getImageData(0, 0, W, c.height), boxes.map(b => ({ ...b, y: b.y + top })));
+  // second pass: paint the dithered result back, then draw borders and footer on top
+  const img = g.createImageData(W, c.height);
+  mono.forEach((v, i) => { const s = v ? 0 : 255; img.data.set([s, s, s, 255], i * 4); });
+  g.putImageData(img, 0, 0);
+  if (cfg.border) {
+    g.lineWidth = +cfg.border; g.strokeStyle = '#000';
+    for (const b of boxes) { roundRect(g, b.x + cfg.border / 2, top + b.y + cfg.border / 2, b.w - cfg.border, b.h - cfg.border, cfg.radius); g.stroke(); }
+  }
+  y = top + height + 12;
+  if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
+  if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
+  const final = g.getImageData(0, 0, W, Math.ceil(y + 8));
+  const px = new Uint8Array(W * final.height);
+  for (let i = 0; i < px.length; i++) px[i] = final.data[i * 4] < 128 ? 1 : 0;
+  return { w: W, h: final.height, px, image: final };
+}
+function dither(data, photoBoxes) {
+  const { width: w, height: h } = data, d = data.data;
+  const lum = new Float32Array(w * h), inPhoto = new Uint8Array(w * h);
+  for (const b of photoBoxes) for (let y = b.y; y < b.y + b.h; y++) inPhoto.fill(1, y * w + b.x, y * w + b.x + b.w);
+  const f = (259 * (+cfg.contrast + 255)) / (255 * (259 - cfg.contrast));
+  for (let i = 0; i < w * h; i++) {
+    let v = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
+    if (inPhoto[i]) v = Math.max(0, Math.min(255, f * (v - 128) + 128 + +cfg.bright));
+    lum[i] = v;
+  }
+  const out = new Uint8Array(w * h), BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const spread = cfg.dither === 'floyd' ? [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]]
+    : cfg.dither === 'atkinson' ? [[1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 2]].map(([a, b]) => [a, b, 1 / 8]) : [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    const t = inPhoto[i] && cfg.dither === 'bayer' ? (BAYER[(y & 3) * 4 + (x & 3)] + .5) * 16 : 128;
+    out[i] = lum[i] < t ? 1 : 0;
+    if (!inPhoto[i]) continue;
+    const err = lum[i] - (out[i] ? 0 : 255);
+    for (const [dx, dy, k] of spread) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < w && ny < h && inPhoto[ny * w + nx]) lum[ny * w + nx] += err * k;
+    }
+  }
+  return out;
+}
+let pending = 0;
+function draw() {
+  cancelAnimationFrame(pending);
+  pending = requestAnimationFrame(() => {
+    const r = render(), p = $('#preview');
+    p.width = r.w; p.height = r.h; p.getContext('2d').putImageData(r.image, 0, 0);
+  });
+}
+function changed() { store.set('pb.cfg', cfg); draw(); }
+
+/* ---------- photos ---------- */
+function addPhoto(img) {
+  if (photos.length >= slots()) return say('All slots are filled. Remove a photo or add a row.');
+  photos.push({ img, zoom: 1, x: .5, y: .5 }); selected = photos.length - 1; showThumbs(); draw();
+}
+function showThumbs() {
+  const t = $('#thumbs'); t.textContent = '';
+  photos.forEach((p, i) => {
+    const d = document.createElement('div'); d.className = 'th' + (i === selected ? ' sel' : '');
+    const c = document.createElement('canvas'); c.width = c.height = 192;
+    const s = Math.min(p.img.width, p.img.height);
+    c.getContext('2d').drawImage(p.img, (p.img.width - s) / 2, (p.img.height - s) / 2, s, s, 0, 0, 192, 192);
+    c.onclick = () => { selected = i; showThumbs(); };
+    const move = document.createElement('button'); move.textContent = '◀'; move.title = 'Move earlier'; move.disabled = !i;
+    move.onclick = () => { [photos[i - 1], photos[i]] = [photos[i], photos[i - 1]]; selected = i - 1; showThumbs(); draw(); };
+    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Remove';
+    x.onclick = () => { photos.splice(i, 1); selected = 0; showThumbs(); draw(); };
+    d.append(c, move, x); t.append(d);
+  });
+  const p = photos[selected]; $('#adjust').hidden = !p;
+  if (p) { $('#zoom').value = p.zoom; $('#px').value = p.x; $('#py').value = p.y; }
+}
+for (const [id, k] of [['zoom', 'zoom'], ['px', 'x'], ['py', 'y']])
+  $('#' + id).oninput = e => { if (photos[selected]) { photos[selected][k] = +e.target.value; draw(); } };
+
+const loadImage = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+function downscale(img, max = 1400) {
+  const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c;
+}
+const fileImage = async (file, max) => {
+  const url = URL.createObjectURL(file);
+  try { return downscale(await loadImage(url), max); } finally { URL.revokeObjectURL(url); }
+};
+$('#upload').onchange = async e => {
+  for (const f of e.target.files) { try { addPhoto(await fileImage(f)); } catch { say('Could not read ' + f.name); } }
+  e.target.value = '';
+};
+
+async function startCamera() {
+  stream?.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 960 } } });
+    const v = $('#video'); v.srcObject = stream; v.style.display = 'block'; v.classList.toggle('mirror', facing === 'user');
+    await v.play(); $('#shoot').disabled = false;
+  } catch (e) { say('Camera unavailable: ' + e.message + ' (needs https and camera permission)'); }
+}
+$('#camBtn').onclick = startCamera;
+$('#flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); };
+$('#shoot').onclick = async () => {
+  if (busy) return; busy = true; $('#shoot').disabled = true;
+  if (photos.length >= slots()) { photos = []; showThumbs(); draw(); }
+  const v = $('#video');
+  try {
+  while (photos.length < slots()) {
+    for (let s = +$('#delay').value; s > 0; s--) { $('#count').textContent = s; await sleep(1000); }
+    $('#count').textContent = '📸';
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+    const g = c.getContext('2d');
+    if (facing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); }
+    if (!c.width) throw new Error('no picture');
+    g.drawImage(v, 0, 0); addPhoto(c); await sleep(700);
+  }
+  } catch { say('Camera stopped. Tap Start camera and try again.'); }
+  $('#count').textContent = ''; busy = false; $('#shoot').disabled = false;
+};
+$('#clear').onclick = () => { photos = []; selected = 0; showThumbs(); draw(); say(''); };
+
+/* ---------- layout editor ---------- */
+function showRows() {
+  const box = $('#rows'); box.textContent = '';
+  cfg.rows.forEach((r, i) => {
+    const d = document.createElement('div'); d.className = 'lr';
+    const sel = (opts, val, key) => {
+      const s = document.createElement('select');
+      for (const [v, label] of opts) s.add(new Option(label, v));
+      s.value = val; s.onchange = () => { r[key] = +s.value; photos.length = Math.min(photos.length, slots()); selected = 0; showThumbs(); changed(); };
+      return s;
+    };
+    const del = document.createElement('button'); del.textContent = '✕'; del.title = 'Remove row'; del.disabled = cfg.rows.length === 1;
+    del.onclick = () => { cfg.rows.splice(i, 1); photos.length = Math.min(photos.length, slots()); selected = 0; showRows(); showThumbs(); changed(); };
+    d.append(sel([[1, '1 photo'], [2, '2 side by side'], [3, '3 side by side']], r.n, 'n'),
+      sel([[.56, 'Wide'], [.75, 'Landscape'], [1, 'Square'], [1.35, 'Portrait']], r.h, 'h'), del);
+    box.append(d);
+  });
+}
+function syncInputs() {
+  document.querySelectorAll('[data-k]').forEach(el => {
+    if (el.type === 'checkbox') el.checked = cfg[el.dataset.k]; else el.value = cfg[el.dataset.k];
+  });
+}
+document.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input', () => {
+  const k = el.dataset.k;
+  cfg[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
+  if (k === 'proto' && cfg.proto === 'cat') { cfg.width = '384'; syncInputs(); }
+  if (k === 'width' && cfg.width !== '384' && cfg.proto === 'cat') { cfg.width = '384'; syncInputs(); say('Cat printers are 58 mm only.'); }
+  changed();
+}));
+$('#preset').add(new Option('Choose a preset…', ''));
+Object.keys(PRESETS).forEach(n => $('#preset').add(new Option(n)));
+$('#preset').onchange = e => {
+  if (!e.target.value) return;
+  cfg.rows = toRows(PRESETS[e.target.value]); photos.length = Math.min(photos.length, slots()); selected = 0;
+  showRows(); showThumbs(); changed();
+};
+$('#addRow').onclick = () => { if (cfg.rows.length < 8) { cfg.rows.push({ n: 1, h: .75 }); showRows(); changed(); } };
+
+async function setLogo(src) { cfg.logo = src; logoImg = src ? await loadImage(src).catch(() => null) : null; changed(); }
+$('#logo').onchange = async e => {
+  const f = e.target.files[0]; if (f) setLogo((await fileImage(f, 384)).toDataURL()); e.target.value = '';
+};
+$('#noLogo').onclick = () => setLogo('');
+
+let saved = store.get('pb.layouts', {});
+function showSaved(pick = '') {
+  const s = $('#saved'); s.textContent = ''; s.add(new Option('My saved layouts…', ''));
+  Object.keys(saved).forEach(n => s.add(new Option(n))); s.value = pick;
+}
+const pickLayout = o => Object.fromEntries(LAYOUT_KEYS.filter(k => k in o).map(k => [k, structuredClone(o[k])]));
+$('#save').onclick = () => {
+  const n = prompt('Name this layout', $('#saved').value || 'My layout'); if (!n) return;
+  saved[n] = pickLayout(cfg); store.set('pb.layouts', saved); showSaved(n); say('Saved "' + n + '"');
+};
+$('#saved').onchange = async e => {
+  const l = saved[e.target.value]; if (!l) return;
+  Object.assign(cfg, pickLayout(l)); photos.length = Math.min(photos.length, slots()); selected = 0;
+  syncInputs(); showRows(); showThumbs(); await setLogo(cfg.logo);
+};
+$('#del').onclick = () => { delete saved[$('#saved').value]; store.set('pb.layouts', saved); showSaved(); };
+function download(name, href) { const a = document.createElement('a'); a.href = href; a.download = name; a.click(); }
+$('#export').onclick = () => download('photobooth-layouts.txt', 'data:text/plain;charset=utf-8,' + encodeURIComponent(JSON.stringify(saved)));
+$('#import').onchange = async e => {
+  try {
+    const data = JSON.parse(await e.target.files[0].text()); let n = 0;
+    for (const [name, l] of Object.entries(data)) {
+      if (Array.isArray(l.rows) && l.rows.length && l.rows.every(r => [1, 2, 3].includes(r.n) && r.h > 0 && r.h < 3)) { saved[name] = pickLayout(l); n++; }
+    }
+    store.set('pb.layouts', saved); showSaved(); say(`Imported ${n} layout(s).`);
+  } catch { say('That file is not a layout export.'); }
+  e.target.value = '';
+};
+
+/* ---------- printing ---------- */
+const connected = name => { $('#status').textContent = '● ' + name; say('Connected to ' + name + '. Run a test print first.'); };
+async function connect(how) {
+  try { connected(await how()); }
+  catch (e) { if (e.name !== 'NotFoundError') say(e.message); }
+}
+$('#connect').onclick = () => connect(() => Printer.bluetooth(cfg.uuid, () => { $('#status').textContent = 'Printer disconnected (reconnects on print)'; }));
+$('#serial').onclick = () => connect(() => Printer.serial());
+const encode = m => cfg.proto === 'cat' ? catprinter(m, +cfg.feed, +cfg.energy) : escpos(m, +cfg.feed);
+async function send(mono, copies) {
+  if (!Printer.link) return say('Connect a printer first, or use System print.');
+  if (busy) return; busy = true; $('#print').disabled = $('#test').disabled = true;
+  try {
+    const bytes = encode(mono);
+    for (let i = 0; i < copies; i++) { say(`Printing ${i + 1} of ${copies}…`); await Printer.link.send(bytes, +cfg.pace); await sleep(800); }
+    say('Sent to printer.');
+  } catch (e) { say('Print failed: ' + e.message); }
+  busy = false; $('#print').disabled = $('#test').disabled = false;
+}
+$('#print').onclick = () => {
+  if (!photos.length) return say('Take or upload a photo first.');
+  send(render(), Math.max(1, Math.min(10, +$('#copies').value || 1)));
+};
+$('#test').onclick = () => {
+  const w = +cfg.width, h = 120, px = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    px[y * w + x] = x < 4 || x >= w - 4 || y < 4 || y >= h - 4 || (y > 30 && y < 90 && ((x >> 4) + (y >> 4)) % 2) ? 1 : 0;
+  send({ w, h, px }, 1);
+};
+$('#png').onclick = () => download(`photobooth-${Date.now()}.png`, $('#preview').toDataURL());
+$('#sys').onclick = () => window.print();
+
+syncInputs(); showRows(); showSaved(); draw();
+if (cfg.logo) setLogo(cfg.logo);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
