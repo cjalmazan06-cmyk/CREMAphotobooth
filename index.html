@@ -93,7 +93,7 @@ input[type=range]{height:48px}
 html:has(body.booth),body.booth{overscroll-behavior:none;overflow:hidden}
 body.booth{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body.booth #msg,body.booth #tabs{display:none}
-body.booth #booth{height:100dvh;min-height:0;justify-content:flex-start;gap:8px;overflow:hidden;padding:calc(6px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom))}
+body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-height:0;justify-content:flex-start;gap:8px;overflow:hidden;padding:calc(6px + env(safe-area-inset-top)) 16px calc(var(--navpad,16px) + env(safe-area-inset-bottom))}
 #booth h2{font-size:clamp(20px,6vw,30px)}
 #booth .brand{padding:6px;flex:none}
 #booth .media{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px}

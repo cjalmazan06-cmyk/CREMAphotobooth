@@ -17,6 +17,16 @@ document.body.append(nav); open('home');
 document.querySelectorAll('[data-tab-panel="printer"]').forEach(d => { if (matchMedia('(pointer: coarse)').matches) d.open = true; });
 $('#msg').onclick = () => say('');
 
+// Booth frame: size it to the visible area and keep a gap at the bottom, so the Android gesture or
+// button bar and the Chrome toolbar never sit on top of the buttons (they report no safe-area inset).
+const frame = () => {
+  const vv = window.visualViewport, h = Math.round(Math.min(vv?.height || innerHeight, innerHeight));
+  const root = document.documentElement.style, full = !!document.fullscreenElement;
+  root.setProperty('--bh', h + 'px');
+  root.setProperty('--navpad', (full ? 16 : 36) + 'px');
+};
+['resize', 'orientationchange', 'fullscreenchange'].forEach(e => addEventListener(e, frame));
+visualViewport?.addEventListener('resize', frame); frame();
 const inBooth = () => document.body.classList.contains('booth');
 // A short buzz confirms each tap; a longer one marks the shot.
 document.addEventListener('click', e => {
