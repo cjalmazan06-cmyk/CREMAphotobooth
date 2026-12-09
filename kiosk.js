@@ -20,7 +20,10 @@ function show(name, title, ...kids) {
   const brand = el('div', { className: 'brand', textContent: cfg.title || 'Photobooth' });
   doubleTapToExit(brand);
   if (!kids.includes(stage)) $('#camHome').append(stage);   // never drop the camera view from the page
-  root.replaceChildren(brand, el('h2', { textContent: title }), ...kids);
+  const isMedia = k => k === stage || /\b(strip|grid)\b/.test(k.className);
+  const media = kids.filter(isMedia), rest = kids.filter(k => !isMedia(k));
+  root.replaceChildren(brand, el('h2', { textContent: title }),
+    ...(media.length ? [el('div', { className: 'media' }, ...media)] : []), el('div', { className: 'actions' }, ...rest));
   const wait = { layout: 60, ready: 120, review: 90, stickers: 120, failed: 60, done: 10 }[name];
   // An idle review still counts as a finished strip, so save it before resetting.
   if (wait) idle = setTimeout(async () => { if (name === 'review' || name === 'stickers') await saveFinal(); home(); }, wait * 1000);

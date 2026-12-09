@@ -12,8 +12,8 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, pace: 20, feed: 96, tail: 15, uuid: '' };
-const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo'];
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, look: 'photo', lookAmt: 50, pace: 20, feed: 96, tail: 15, uuid: '' };
+const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo', 'look', 'lookAmt'];
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -169,6 +169,76 @@ function enhance(lum, W, b, sharp) {
     lum[(b.y + y) * W + b.x + x] = Math.max(0, Math.min(255, p[i] + .35 * (p[i] - wide[i]) + sharp / 10 * (p[i] - fine[i])));
   }
 }
+// Art looks: turn a photo into clean black-and-white artwork that prints more clearly than raw dots.
+function artFilter(lum, W, b, look, amt) {
+  const { w, h } = b, p = new Float32Array(w * h), k = amt / 100;      // k: 0 = fine detail, 1 = bold and simple
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) p[y * w + x] = lum[(b.y + y) * W + b.x + x];
+  const fine = boxBlur(p, w, h, 1), wide = boxBlur(p, w, h, Math.max(4, Math.round(w / (34 - k * 14))));
+  const soft = boxBlur(boxBlur(p, w, h, 2), w, h, 2), out = new Float32Array(w * h);
+  const cell = 3 + Math.round(k * 4), c = Math.SQRT1_2, dots = look === 'halftone' ? boxBlur(p, w, h, Math.round(cell / 2)) : null;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, line = fine[i] < wide[i] * (.92 - k * .06);     // darker than its surroundings = an outline
+    let v;
+    if (look === 'lineart') v = line ? 0 : 255;
+    else if (look === 'comic') {
+      const s = Math.round(soft[i] / 255 * 2) * 127.5;                    // three flat tones
+      v = line ? 0 : s;
+    } else if (look === 'stencil') v = p[i] < wide[i] * (.97 - k * .12) ? 0 : 255;   // adaptive threshold
+    else {                                                                // retro halftone: newspaper dots at 45 degrees
+      const u = (x * c + y * c) / cell, t = (-x * c + y * c) / cell;
+      const fu = u - Math.round(u), ft = t - Math.round(t);
+      const dark = 1 - Math.min(1, Math.max(0, dots[i] / 255)), radius = Math.sqrt(dark * 1.25 / Math.PI);
+      v = Math.hypot(fu, ft) < radius ? 0 : 255;
+    }
+    out[i] = v;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) lum[(b.y + y) * W + b.x + x] = out[y * w + x];
+}
+// Cell-based styles. Both turn each photo into pure black and white before printing.
+// 8x8 Bayer matrix, built by the standard doubling rule.
+const BAYER8 = (() => { let m = [0]; for (let n = 1; n < 8; n *= 2) { const s = n * 2, o = Array(s * s); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = m[y * n + x] * 4; o[y * s + x] = v; o[y * s + x + n] = v + 2; o[(y + n) * s + x] = v + 3; o[(y + n) * s + x + n] = v + 1; } m = o; } return m; })();
+const RAMP = ' .:-=+*#%@';   // light to dark; sorted by real ink below
+let atlas = null;
+function glyphAtlas(cw, ch) {
+  const key = cw + 'x' + ch; if (atlas?.key === key) return atlas;
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); c.width = cw; c.height = ch;
+  const masks = [...RAMP].map(char => {
+    g.clearRect(0, 0, cw, ch); g.fillStyle = '#000'; g.font = `bold ${ch}px monospace`; g.textBaseline = 'middle'; g.textAlign = 'center';
+    g.fillText(char, cw / 2, ch / 2 + 1);
+    const px = g.getImageData(0, 0, cw, ch).data, m = new Uint8Array(cw * ch); let ink = 0;
+    for (let i = 0; i < m.length; i++) if (px[i * 4 + 3] > 110) { m[i] = 1; ink++; }
+    return { m, ink };
+  }).sort((a, b) => a.ink - b.ink);                                            // order by real ink, not by guess
+  return (atlas = { key, masks });
+}
+function cellStyle(lum, w, h, boxes, mode) {
+  const S = w / 384;
+  if (mode === 'halftone') {
+    const cell = Math.max(4, Math.round(5 * S)), c = Math.SQRT1_2, avg = boxBlur(lum, w, h, Math.round(cell / 2));
+    for (const b of boxes) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
+      const i = y * w + x, u = (x * c + y * c) / cell, t = (-x * c + y * c) / cell;
+      const dark = 1 - Math.min(1, Math.max(0, avg[i] / 255)), r = Math.sqrt(dark * 1.25 / Math.PI);
+      lum[i] = Math.hypot(u - Math.round(u), t - Math.round(t)) < r ? 0 : 255;
+    }
+  } else {
+    const cw = Math.max(5, Math.round(6 * S)), ch = Math.round(cw * 1.9), { masks } = glyphAtlas(cw, ch);
+    for (const b of boxes) {
+      const cells = [];
+      for (let y0 = b.y; y0 < b.y + b.h; y0 += ch) for (let x0 = b.x; x0 < b.x + b.w; x0 += cw) {
+        const x1 = Math.min(x0 + cw, b.x + b.w), y1 = Math.min(y0 + ch, b.y + b.h); let sum = 0, n = 0;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { sum += lum[y * w + x]; n++; }
+        cells.push({ x0, y0, x1, y1, v: sum / n });
+      }
+      // rank-based stretch (histogram equalisation): every character gets used, so faces keep their features
+      const order = cells.map((c, i) => [c.v, i]).sort((p, q) => p[0] - q[0]), rank = new Float32Array(cells.length);
+      order.forEach(([, i], r) => { rank[i] = r / Math.max(1, cells.length - 1); });
+      cells.forEach((c, i) => {
+        const dark = 1 - (rank[i] * .7 + Math.min(1, c.v / 255) * .3), m = masks[Math.max(0, Math.min(masks.length - 1, Math.round(dark * (masks.length - 1))))].m;
+        for (let y = c.y0; y < c.y1; y++) for (let x = c.x0; x < c.x1; x++) lum[y * w + x] = m[(y - c.y0) * cw + (x - c.x0)] ? 0 : 255;
+      });
+    }
+  }
+}
 function dither(data, photoBoxes) {
   const { width: w, height: h } = data, d = data.data;
   const lum = new Float32Array(w * h), inPhoto = new Uint8Array(w * h);
@@ -176,17 +246,19 @@ function dither(data, photoBoxes) {
   const f = (259 * (+cfg.contrast + 255)) / (255 * (259 - cfg.contrast));
   for (let i = 0; i < w * h; i++) lum[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
   if (cfg.enhance) for (const b of photoBoxes) if (b.filled) enhance(lum, w, b, +cfg.sharp);
+  if (cfg.look !== 'photo') for (const b of photoBoxes) if (b.filled) artFilter(lum, w, b, cfg.look, +cfg.lookAmt);
   for (let i = 0; i < w * h; i++) {
     let v = lum[i];
     if (inPhoto[i]) v = Math.max(0, Math.min(255, f * (v - 128) + 128 + +cfg.bright));
     lum[i] = v;
   }
-  const out = new Uint8Array(w * h), BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  if (cfg.dither === 'halftone' || cfg.dither === 'ascii') cellStyle(lum, w, h, photoBoxes, cfg.dither);
+  const out = new Uint8Array(w * h);
   const spread = cfg.dither === 'floyd' ? [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]]
     : cfg.dither === 'atkinson' ? [[1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 2]].map(([a, b]) => [a, b, 1 / 8]) : [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x;
-    const t = inPhoto[i] && cfg.dither === 'bayer' ? (BAYER[(y & 3) * 4 + (x & 3)] + .5) * 16 : 128;
+    const t = inPhoto[i] && cfg.dither === 'bayer' ? (BAYER8[(y & 7) * 8 + (x & 7)] + .5) * 4 : 128;
     out[i] = lum[i] < t ? 1 : 0;
     if (!inPhoto[i]) continue;
     const err = lum[i] - (out[i] ? 0 : 255);

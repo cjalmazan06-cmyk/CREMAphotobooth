@@ -7,6 +7,7 @@
 <title>Crema Photobooth</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--bg:#f6f0e7;--card:#fffdf9;--ink:#33241b;--mut:#85756a;--line:#e4d9ca;--acc:#8a4b2a}
 *{box-sizing:border-box}
@@ -24,7 +25,7 @@ button:disabled{opacity:.45}
 label.f{display:block;font-size:13px;color:var(--mut);margin-top:10px}
 label.f>input,label.f>select{display:block;width:100%;margin-top:3px;color:var(--ink)}
 input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc)}
-.chk{display:flex;gap:8px;align-items:center;min-height:44px}.chk input{min-height:0;width:22px;height:22px}
+.chk{display:flex;gap:8px;align-items:center;min-height:44px}.chk input{flex:none;min-height:0;width:22px;height:22px}
 video{width:100%;border-radius:14px;background:#000;display:none}
 video.mirror{transform:scaleX(-1)}
 .stage{position:relative}
@@ -35,7 +36,8 @@ video.mirror{transform:scaleX(-1)}
 #preview{display:block;width:100%;max-width:384px;margin:auto;background:#fff;box-shadow:0 4px 18px #0002;image-rendering:pixelated}
 .side{position:sticky;top:10px;align-self:start}
 @media(max-width:760px){.side{position:static}}
-.lr{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:8px}
+.lr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 48px;gap:8px;margin-top:8px}
+.lr select{width:100%;padding:8px}.lr button{padding:0}
 details summary{cursor:pointer;min-height:40px;font:600 17px Georgia,serif}
 #status,#msg{font-size:14px}#msg{color:var(--mut);min-height:20px;margin-top:8px}
 @media print{body{background:#fff}header,main>div:first-child,.side .row,#msg,.side h2{display:none}main{display:block;padding:0}.card{border:0;padding:0}#preview{box-shadow:none;width:54mm;max-width:100%;margin:0}.side{position:static}@page{margin:0}}
@@ -64,6 +66,65 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
 .art span{display:flex;gap:4px;flex:1}.art i{flex:1;background:var(--acc)}
 #booth .strip{width:auto;max-width:100%;max-height:40dvh;margin:auto;box-shadow:0 4px 18px #0002;background:#fff}
 #booth .stage video{max-height:52dvh;object-fit:contain;background:none}
+/* touch */
+button,.btn,select,summary,label.chk{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:active:not(:disabled),.btn:active{transform:scale(.97);filter:brightness(.92)}
+summary{min-height:48px!important;line-height:48px}
+input[type=range]{height:48px}
+#msg{max-width:1100px;margin:0 auto;padding:0 16px 8px}
+#tabs{display:none}
+@media (max-width:760px), (pointer:coarse) and (max-width:1000px){
+  body:not(.booth){padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  header{position:sticky;top:0;z-index:5}
+  main{display:block;padding:10px;max-width:640px}
+  .side{position:static}
+  [data-tab-panel]{display:none}
+  body[data-tab=home] [data-tab-panel=home],body[data-tab=photos] [data-tab-panel=photos],body[data-tab=design] [data-tab-panel=design],body[data-tab=printer] [data-tab-panel=printer],body[data-tab=print] [data-tab-panel=print]{display:block}
+  #tabs{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  #tabs button{flex-direction:column;border:0;background:none;padding:4px 0;min-height:60px;font-size:12px;line-height:1.2}
+  #tabs button span{font-size:22px}
+  #tabs button[aria-current=true]{background:#efe3d3;font-weight:700}
+  body:not(.booth) #msg:not(:empty){position:fixed;left:10px;right:10px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:11;background:#3b2a20;color:#fff;border-radius:12px;padding:12px 16px}
+  [data-tab-panel=photos] .row>button,[data-tab-panel=photos] .row>.btn{flex:1 1 40%}
+  #shoot{min-height:60px}
+  #preview{width:auto;max-width:100%;max-height:44dvh}
+}
+/* booth: one screen, no scrolling, actions at the bottom within thumb reach */
+html:has(body.booth),body.booth{overscroll-behavior:none;overflow:hidden}
+body.booth{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.booth #msg,body.booth #tabs{display:none}
+body.booth #booth{height:100dvh;min-height:0;justify-content:flex-start;gap:8px;overflow:hidden;padding:calc(6px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom))}
+#booth h2{font-size:clamp(20px,6vw,30px)}
+#booth .brand{padding:6px;flex:none}
+#booth .media{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px}
+#booth .actions{flex:0 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+#booth .actions>*{flex:none;margin:0;width:100%}
+#booth:not(:has(.media)) .actions{margin-block:auto}
+#booth .stage{width:100%;height:100%}
+#booth .stage video{width:100%;height:100%;max-height:none}
+#booth .grid{width:100%;max-height:100%;overflow-y:auto}
+#booth .strip,#booth .strip.edit{max-height:100%;max-width:100%;min-height:0;margin:0}
+#booth button{min-height:56px}
+#booth .big{min-height:72px}
+#booth .emoji{display:flex;overflow-x:auto;gap:8px;margin:0;padding-bottom:4px;scrollbar-width:none}
+#booth .emoji button{flex:0 0 60px;min-height:60px;font-size:30px}
+#booth .tools{margin-top:8px}
+#count{font-size:min(36vw,160px)}
+@media (orientation:landscape) and (max-height:600px){
+  body.booth #booth{display:grid;grid-template-columns:1.2fr 1fr;grid-template-rows:auto auto 1fr;column-gap:16px;align-items:center}
+  #booth>*{max-width:none}
+  #booth .media{grid-column:1;grid-row:1/-1;height:100%}
+  #booth .brand{grid-column:2;grid-row:1}
+  #booth h2{grid-column:2;grid-row:2;font-size:22px}
+  #booth .actions{grid-column:2;grid-row:3;max-height:100%;align-self:center}
+  body.booth #booth:not(:has(.media))>*{grid-column:1/-1}
+  #booth button{min-height:48px}
+  #booth .big{min-height:60px;font-size:22px}
+  #booth .grid{grid-template-columns:1fr 1fr}
+  #booth .pick{flex-direction:row;justify-content:flex-start}
+  #booth .art{width:44px;height:76px;flex:none}
+}
+@media print{#tabs,#msg{display:none!important}[data-tab-panel=print]{display:block!important}}
 </style>
 </head>
 <body>
@@ -76,19 +137,19 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
 </header>
 <main>
 <div>
-  <section class="card">
+  <section class="card" data-tab-panel="home">
     <h2>Ready for customers?</h2>
     <div class="row" style="margin:0"><button id="boothBtn" class="primary" style="flex:1;min-height:60px">Start booth mode</button><button id="pinBtn">Staff PIN</button></div>
     <p style="font-size:13px;color:var(--mut);margin:8px 0 0">Connect the printer first. To come back here, double tap the shop name.</p>
   </section>
-  <details class="card">
+  <details class="card" data-tab-panel="home">
     <summary>Customer styles</summary>
     <p style="font-size:13px;color:var(--mut);margin:0">Ticked styles appear in booth mode. To add one, set up the layout, text and logo below, then tap Add.</p>
     <div id="styleList"></div>
     <div class="row"><button id="addStyle">+ Add current layout as a style</button></div>
   </details>
 
-  <section class="card">
+  <section class="card" data-tab-panel="photos">
     <h2>1. Photos</h2>
     <div id="camHome"><div class="stage"><video id="video" playsinline muted></video><div id="count"></div></div></div>
     <div class="row">
@@ -106,6 +167,8 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
     <label class="chk"><input data-k="autosave" type="checkbox"> Auto save the finished strip (print and colour versions)</label>
     <label class="chk"><input data-k="flash" type="checkbox"> Flash for each photo</label>
     <div id="thumbs"></div>
+    <label class="f">Print look (changes the printed strip only)<select data-k="look"><option value="photo">Photo (dots)</option><option value="lineart">Line art</option><option value="comic">Comic</option><option value="stencil">Stencil / woodcut</option><option value="halftone">Retro halftone</option></select></label>
+    <label class="f">Look strength (fine detail to bold and simple)<input data-k="lookAmt" type="range" min="0" max="100"></label>
     <label class="chk"><input data-k="enhance" type="checkbox"> Auto enhance photos</label>
     <label class="f">Sharpness (with auto enhance)<input data-k="sharp" type="range" min="0" max="15"></label>
     <div id="adjust" hidden>
@@ -115,7 +178,7 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
     </div>
   </section>
 
-  <section class="card">
+  <section class="card" data-tab-panel="design">
     <h2>2. Layout</h2>
     <label class="f">Preset<select id="preset"></select></label>
     <div id="rows"></div>
@@ -145,11 +208,11 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
     </div>
   </section>
 
-  <details class="card">
+  <details class="card" data-tab-panel="printer">
     <summary>Printer settings</summary>
     <label class="f">Printer type (command language)<select data-k="proto"><option value="escpos">ESC/POS (most receipt printers)</option><option value="cat">Mini "cat" printer (GB01, GB03, MX series)</option></select></label>
     <label class="f">Paper width<select data-k="width"><option value="384">58 mm (384 dots)</option><option value="576">80 mm (576 dots)</option></select></label>
-    <label class="f">Photo style<select data-k="dither"><option value="floyd">Smooth (Floyd-Steinberg)</option><option value="atkinson">Crisp (Atkinson)</option><option value="bayer">Retro dots (ordered)</option><option value="threshold">Pure black and white</option></select></label>
+    <label class="f">Photo style<select data-k="dither"><option value="floyd">Smooth (Floyd-Steinberg)</option><option value="atkinson">Crisp (Atkinson)</option><option value="bayer">Bayer (ordered)</option><option value="halftone">Halftone (newspaper dots)</option><option value="threshold">Threshold (pure black and white)</option><option value="ascii">ASCII art (text characters)</option></select></label>
     <label class="f">Brightness<input data-k="bright" type="range" min="-80" max="80"></label>
     <label class="f">Contrast<input data-k="contrast" type="range" min="-60" max="100"></label>
     <label class="f">Darkness (cat printers only)<input data-k="energy" type="range" min="4000" max="40000" step="1000"></label>
@@ -162,7 +225,7 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
 </div>
 
 <div class="side">
-  <section class="card">
+  <section class="card" data-tab-panel="print">
     <h2>Print preview</h2>
     <canvas id="preview" width="384" height="400"></canvas>
     <details style="margin-top:10px"><summary>Stickers (drag them on the preview)</summary>
@@ -175,15 +238,16 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
     </div>
     <label class="f">Bottom space: <span id="tailVal"></span> mm<input data-k="tail" type="range" min="0" max="40"></label>
     <div class="row"><button id="png">Save both versions</button><button id="sys">System print</button></div>
-    <div id="msg" role="status"></div>
   </section>
 </div>
 </main>
+<div id="msg" role="status"></div>
 <div id="booth"></div>
 <div id="flash" hidden></div>
 <script src="printer.js"></script>
 <script src="stickers.js"></script>
 <script src="app.js"></script>
 <script src="kiosk.js"></script>
+<script src="mobile.js"></script>
 </body>
 </html>

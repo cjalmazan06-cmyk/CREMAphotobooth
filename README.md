@@ -25,5 +25,5 @@ After editing files, bump CACHE in sw.js (raise the number by one) so devices up
 - Customer styles: tick which layouts customers see, or add your own.
 - Strips save as CODE.jpg (colour) and CODE-print.png (thermal) in Downloads.
 
-## Files (upload all 9)
-index.html, app.js, printer.js, kiosk.js, stickers.js, sw.js, manifest.webmanifest, icon.svg, README.md
+## Files (upload all 13)
+index.html, app.js, printer.js, kiosk.js, stickers.js, sw.js, manifest.webmanifest, icon.svg, README.md, mobile.js, icon-192.png, icon-512.png, icon-maskable.png
