@@ -55,11 +55,13 @@ async function choose(st) {
 }
 async function ready() {
   reset();
+  const only = cfg.boothCams === 'front' ? 'user' : cfg.boothCams === 'back' ? 'environment' : '';
+  if (only) { if (stream && facing !== only) stopCamera(); facing = only; }
   const go = button('Opening camera…', capture, 'big'); go.disabled = true;
   const flip = button('Switch camera', async () => { go.disabled = true; await startCamera({ side: facing === 'user' ? 'environment' : 'user' }); go.disabled = !stream; });
   show('ready', '2. Get ready', stage,
     el('p', { id: 'boothInfo', textContent: `${slots()} photo${slots() > 1 ? 's' : ''}, ${$('#delay').value}-second countdown each` }),
-    go, el('div', { className: 'two' }, button('Back', () => { stopCamera(); layouts(); }), flip));
+    go, el('div', { className: only ? '' : 'two' }, button('Back', () => { stopCamera(); layouts(); }), ...(only ? [] : [flip])));
   while (opening) await sleep(100);                      // an earlier request may still be finishing
   if (!go.isConnected) return;
   if (!stream) await startCamera(); else await $('#video').play().catch(() => {});

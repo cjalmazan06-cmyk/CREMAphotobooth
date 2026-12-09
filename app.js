@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, look: 'photo', lookAmt: 50, pace: 20, feed: 96, tail: 15, uuid: '' };
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, frontCam: '', backCam: '', boothCams: 'both', autoLight: true, ev: 0, look: 'photo', lookAmt: 50, pace: 20, feed: 96, tail: 15, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo', 'look', 'lookAmt'];
 
 const store = {
@@ -317,15 +317,17 @@ const fileImage = async (file, max) => {
   try { return downscale(await loadImage(url), max); } finally { URL.revokeObjectURL(url); }
 };
 $('#upload').onchange = async e => {
-  for (const f of e.target.files) { try { addPhoto(await fileImage(f)); } catch { say('Could not read ' + f.name); } }
+  for (const f of e.target.files) { try { const c = await fileImage(f); fixLight(c); addPhoto(c); } catch { say('Could not read ' + f.name); } }
   e.target.value = '';
 };
 
 // pick = {id} for one specific camera, or {side:'user'|'environment'}
-let mirrored = true, opening = false;
+let mirrored = true, opening = false, camState = {};
 async function openStream(pick) {
   const size = { width: { ideal: 1920 }, height: { ideal: 1440 } };
-  const want = pick.id ? [{ deviceId: { exact: pick.id } }] : [{ facingMode: { exact: pick.side } }, { facingMode: pick.side }];
+  const fixed = pick.id || (pick.side === 'user' ? cfg.frontCam : pick.side === 'environment' ? cfg.backCam : '');
+  const want = [...(fixed ? [{ deviceId: { exact: fixed } }] : []),
+    ...(pick.side ? [{ facingMode: { exact: pick.side } }, { facingMode: pick.side }] : [])];
   let error;
   for (const w of want) {
     try { return await navigator.mediaDevices.getUserMedia({ video: { ...w, ...size } }); }
@@ -338,14 +340,14 @@ async function startCamera(pick = { side: facing }) {
   opening = true; $('#shoot').disabled = true;
   stream?.getTracks().forEach(t => t.stop());       // Android allows one open camera at a time
   try {
-    stream = await openStream(pick);
+    stream = await openStream(pick); camState = {};
     const track = stream.getVideoTracks()[0], set = track.getSettings(), v = $('#video');
     v.srcObject = stream; v.style.display = 'block'; await v.play();
     const cams = await listCameras(set.deviceId);
     const label = cams.find(c => c.deviceId === set.deviceId)?.label || '';
     facing = set.facingMode || (/front/i.test(label) ? 'user' : /back|rear/i.test(label) ? 'environment' : pick.side || facing);
     mirrored = facing === 'user'; v.classList.toggle('mirror', mirrored);
-    await setupZoom(track);
+    await setupZoom(track); await setupLight(track);
     $('#shoot').disabled = false; say('');
   } catch (e) {
     stream = null; $('#video').style.display = 'none';
@@ -358,6 +360,13 @@ async function listCameras(current) {
   const s = $('#cams'); s.textContent = '';
   cams.forEach((c, i) => s.add(new Option(c.label || 'Camera ' + (i + 1), c.deviceId)));
   s.value = current;
+  for (const k of ['frontCam', 'backCam']) {
+    const sel = document.querySelector(`[data-k=${k}]`); sel.textContent = '';
+    sel.add(new Option('Automatic', ''));
+    cams.forEach((c, i) => sel.add(new Option(c.label || 'Camera ' + (i + 1), c.deviceId)));
+    if (cfg[k] && !cams.some(c => c.deviceId === cfg[k])) sel.add(new Option('Saved camera (not found now)', cfg[k]));
+    sel.value = cfg[k];
+  }
   return cams;
 }
 // Many phones expose one back camera and reach the other lenses through zoom.
@@ -366,7 +375,7 @@ async function setupZoom(track) {
   box.hidden = !z || z.max <= z.min;
   if (box.hidden) return;
   const apply = async val => {
-    try { await track.applyConstraints({ advanced: [{ zoom: val }] }); el.value = val; $('#lensVal').textContent = (+val).toFixed(1) + 'x'; }
+    try { camState.zoom = val; await track.applyConstraints({ advanced: [{ ...camState }] }); el.value = val; $('#lensVal').textContent = (+val).toFixed(1) + 'x'; }
     catch { say('This camera would not change zoom.'); }
   };
   el.min = z.min; el.max = z.max; el.step = z.step || 0.1;
@@ -376,6 +385,51 @@ async function setupZoom(track) {
 $('#camBtn').onclick = () => startCamera();
 $('#flip').onclick = () => startCamera({ side: facing === 'user' ? 'environment' : 'user' });
 $('#cams').onchange = e => { if (e.target.value) startCamera({ id: e.target.value }); };
+// Light: keep exposure, white balance and focus automatic and metered on the middle of the picture,
+// where the faces are, so a bright window or glare behind people does not darken them.
+async function setupLight(track) {
+  const caps = track.getCapabilities?.() || {}, box = $('#evBox'), el = $('#ev');
+  const has = (k, v) => Array.isArray(caps[k]) && caps[k].includes(v);
+  const modes = { ...(has('exposureMode', 'continuous') && { exposureMode: 'continuous' }), ...(has('whiteBalanceMode', 'continuous') && { whiteBalanceMode: 'continuous' }),
+    ...(has('focusMode', 'continuous') && { focusMode: 'continuous' }), ...(caps.pointsOfInterest && { pointsOfInterest: [{ x: .5, y: .5 }] }) };
+  const ec = caps.exposureCompensation; box.hidden = !ec || ec.max <= ec.min;
+  if (!box.hidden) { el.min = ec.min; el.max = ec.max; el.step = ec.step || .1; el.value = Math.max(ec.min, Math.min(ec.max, +cfg.ev)); $('#evVal').textContent = (+el.value).toFixed(1); modes.exposureCompensation = +el.value; }
+  if (cfg.autoLight || !box.hidden) {
+    Object.assign(camState, cfg.autoLight ? modes : { exposureCompensation: modes.exposureCompensation });
+    try { await track.applyConstraints({ advanced: [{ ...camState }] }); } catch { /* the camera keeps its own settings */ }
+  }
+  el.oninput = async () => {
+    cfg.ev = +el.value; $('#evVal').textContent = cfg.ev.toFixed(1); camState.exposureCompensation = cfg.ev; store.set('pb.cfg', cfg);
+    try { await track.applyConstraints({ advanced: [{ ...camState }] }); } catch {}
+  };
+}
+// Software fix for each picture: lift a dark face against a bright background, pull back blown-out glare.
+function fixLight(canvas) {
+  if (!cfg.autoLight) return;
+  const w = canvas.width, h = canvas.height, g = canvas.getContext('2d', { willReadFrequently: true });
+  const small = document.createElement('canvas'); small.width = 64; small.height = 48;
+  const sg = small.getContext('2d', { willReadFrequently: true }); sg.drawImage(canvas, 0, 0, 64, 48);
+  const d = sg.getImageData(0, 0, 64, 48).data; let mid = 0, midN = 0, edge = 0, edgeN = 0, hot = 0;
+  for (let y = 0; y < 48; y++) for (let x = 0; x < 64; x++) {
+    const i = (y * 64 + x) * 4, v = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2];
+    if (x >= 16 && x < 48 && y >= 10 && y < 38) { mid += v; midN++; } else { edge += v; edgeN++; }
+    if (v > 245) hot++;
+  }
+  mid /= midN; edge /= edgeN;
+  const backlit = Math.max(0, Math.min(1, (edge - mid - 25) / 60));            // background much brighter than faces
+  const target = 125 + backlit * 10, gamma = Math.max(.5, Math.min(1.25, Math.log(target / 255) / Math.log(Math.max(20, mid) / 255)));
+  const glare = hot / (64 * 48) > .06, knee = glare ? 190 : 225;               // glare: start rolling highlights off earlier
+  const lut = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) {
+    let v = 255 * Math.pow(i / 255, gamma);
+    if (v > knee) v = knee + (v - knee) * (glare ? .4 : .55);
+    lut[i] = Math.max(0, Math.min(255, Math.round(v)));
+  }
+  if (Math.abs(gamma - 1) < .04 && !glare) return;                              // already well exposed
+  const img = g.getImageData(0, 0, w, h), p = img.data;
+  for (let i = 0; i < p.length; i += 4) { p[i] = lut[p[i]]; p[i + 1] = lut[p[i + 1]]; p[i + 2] = lut[p[i + 2]]; }
+  g.putImageData(img, 0, 0);
+}
 // Flash: rear light for the back camera, a white screen for the front camera or a webcam.
 // Returns a function that switches it off again.
 let noTorch = false;
@@ -387,7 +441,7 @@ async function flashOn() {
   }
   const track = stream?.getVideoTracks()[0];
   // Send the current zoom along with the light, so toggling it cannot jump back to the wide lens.
-  const zoom = track?.getSettings?.().zoom, light = torch => ({ advanced: [zoom ? { torch, zoom } : { torch }] });
+  const zoom = track?.getSettings?.().zoom, light = torch => ({ advanced: [{ torch, ...camState, ...(zoom ? { zoom } : {}) }] });
   try {
     if (!track?.getCapabilities?.().torch) throw new Error('no torch');
     await track.applyConstraints(light(true));
@@ -412,7 +466,7 @@ $('#shoot').onclick = async () => {
     const g = c.getContext('2d');
     if (mirrored) { g.translate(c.width, 0); g.scale(-1, 1); }
     if (!c.width) throw new Error('no picture');
-    g.drawImage(v, 0, 0); addPhoto(c);
+    g.drawImage(v, 0, 0); fixLight(c); addPhoto(c);
     } finally { flashOff(); }
     await sleep(700);
   }
