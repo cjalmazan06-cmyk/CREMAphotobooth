@@ -8,9 +8,10 @@ Photo strips on a thermal printer, from the browser. Separate from the POS.
 After editing files, bump CACHE in sw.js (raise the number by one) so devices update.
 
 ## Connect
-- Turn the printer on. Do not connect it in another app.
-- Tap "Find Bluetooth printer" and pick it from the list.
-- Run Test print. Gibberish or nothing: switch Printer type, or raise Send speed delay.
+Main printer: Xprinter XP-58IIB (58 mm, ESC/POS, 90 mm/s). Pick the model in Printer settings; other printers are in the same list.
+- **USB (recommended for the Xprinter):** plug in the printer's own power and the USB cable (OTG cable on a phone), tap "USB printer", pick it. Fastest and steadiest.
+- **Bluetooth:** tap "Bluetooth printer" and pick it from the list. Only works if the printer uses Bluetooth LE. If it is not listed, it uses classic Bluetooth: on a computer, pair it in system settings and use "Serial / paired"; a phone needs the USB cable.
+- Run Test print. Gibberish or nothing: change Printer model, or set Transfer speed to Safe.
 
 ## Compatibility
 | Setup | Works? |

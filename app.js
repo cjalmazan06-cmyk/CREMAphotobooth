@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, frontCam: '', backCam: '', boothCams: 'both', autoLight: true, ev: 0, look: 'photo', lookAmt: 50, pace: 20, feed: 96, tail: 15, uuid: '' };
+  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, frontCam: '', backCam: '', boothCams: 'both', autoLight: true, ev: 0, look: 'photo', lookAmt: 50, speed: 'fast', heat: 'default', pace: 20, profile: 'xp58', feed: 96, tail: 15, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo', 'look', 'lookAmt'];
 
 const store = {
@@ -61,6 +61,11 @@ function layoutBoxes(W) {
   }
   return { boxes, height: Math.max(0, y - cfg.gap) };
 }
+// The camera view takes the exact shape of the next photo slot, cropped the same way as the print.
+function frameStage() {
+  const { boxes } = layoutBoxes(+cfg.width), b = boxes[Math.min(photos.length, boxes.length - 1)] || { w: 4, h: 3 };
+  document.documentElement.style.setProperty('--r', (b.w / b.h).toFixed(4));
+}
 function drawPhoto(g, p, b, top) {
   const k = Math.max(b.w / p.img.width, b.h / p.img.height) * p.zoom, sw = b.w / k, sh = b.h / k;
   g.drawImage(p.img, (p.img.width - sw) * p.x, (p.img.height - sh) * p.y, sw, sh, b.x, top + b.y, b.w, b.h);
@@ -98,6 +103,7 @@ function renderColor(height) {
 }
 // Photos are dithered; text, logo edges and borders stay solid.
 function render() {
+  frameStage();
   const W = +cfg.width, S = W / 384, { boxes, height } = layoutBoxes(W);
   const logoW = logoImg ? Math.min(W * .6, logoImg.width) : 0, logoH = logoImg ? Math.round(logoImg.height * logoW / logoImg.width) : 0;
   const c = document.createElement('canvas'); c.width = W; c.height = Math.ceil(height + logoH + 260 * S);
@@ -530,6 +536,7 @@ document.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input',
   const k = el.dataset.k;
   cfg[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
   if (k === 'prefix') code = '';
+  if (k === 'profile' && PROFILES[cfg.profile]) { Object.assign(cfg, PROFILES[cfg.profile]); syncInputs(); }
   if (k === 'proto' && cfg.proto === 'cat') { cfg.width = '384'; syncInputs(); }
   if (k === 'width' && cfg.width !== '384' && cfg.proto === 'cat') { cfg.width = '384'; syncInputs(); say('Cat printers are 58 mm only.'); }
   changed();
@@ -579,12 +586,24 @@ $('#import').onchange = async e => {
 };
 
 /* ---------- printing ---------- */
+// Printer models: picking one sets the values that suit it. Anything can still be changed afterwards.
+const PROFILES = {
+  xp58: { proto: 'escpos', width: '384', speed: 'fast', heat: 'default' },       // Xprinter XP-58IIB, 90 mm/s
+  oc210: { proto: 'escpos', width: '384', speed: 'fast', heat: 'default' },      // Officom OC-PT210
+  esc58: { proto: 'escpos', width: '384', speed: 'safe', heat: 'default' },      // any other 58 mm ESC/POS
+  esc80: { proto: 'escpos', width: '576', speed: 'safe', heat: 'default' },      // any 80 mm ESC/POS
+  cat: { proto: 'cat', width: '384', speed: 'safe', heat: 'default' }            // mini "cat" printers
+};
 const connected = name => { $('#status').textContent = '● ' + name; say('Connected to ' + name + '. Run a test print first.'); };
 async function connect(how) {
   try { connected(await how()); }
   catch (e) { if (e.name !== 'NotFoundError') say(e.message); }
 }
-$('#connect').onclick = () => connect(() => Printer.bluetooth(cfg.uuid, () => { $('#status').textContent = 'Printer disconnected (reconnects on print)'; }));
+const BT_HINT = 'Printer not in the list? It may use classic Bluetooth, which phones cannot reach from a web page. On a computer: pair it in system settings, then use Serial / paired. On a phone: use the USB cable.';
+$('#connect').onclick = () => connect(async () => { try { return await Printer.bluetooth(cfg.uuid, () => { $('#status').textContent = 'Printer disconnected (reconnects on print)'; }); } catch (e) { if (e.name === 'NotFoundError') say(BT_HINT); throw e; } });
+const lost = () => { $('#status').textContent = 'Printer disconnected (reconnects on print)'; };
+$('#usb').onclick = $('#usb2').onclick = () => connect(() => Printer.usb(lost));
+Printer.usbKnown(lost).then(n => { if (n) $('#status').textContent = '● ' + n; }).catch(() => {});
 $('#serial').onclick = () => connect(() => Printer.serial());
 // Blank rows are part of the picture (8 dots = 1 mm), so the last text clears the tear bar.
 function padBottom(m) {
@@ -592,14 +611,16 @@ function padBottom(m) {
   px.set(m.px);
   return { w: m.w, h, px };
 }
-const encode = m => cfg.proto === 'cat' ? catprinter(m, +cfg.feed, +cfg.energy) : escpos(m, +cfg.feed);
+// Packet size and gap between packets. Faster keeps the printer fed so it does not stall and leave lines.
+const SPEEDS = { safe: { chunk: 100, pace: 20 }, fast: { chunk: 180, pace: 6 }, fastest: { chunk: 244, pace: 2 } };
+const encode = m => cfg.proto === 'cat' ? catprinter(m, +cfg.feed, +cfg.energy) : escpos(m, +cfg.feed, cfg.heat);
 async function send(mono, copies) {
   if (!Printer.link) return say('Connect a printer first, or use System print.');
   let ok = false;
   if (busy) return; busy = true; $('#print').disabled = $('#test').disabled = true;
   try {
     const bytes = encode(padBottom(mono));
-    for (let i = 0; i < copies; i++) { say(`Printing ${i + 1} of ${copies}…`); await Printer.link.send(bytes, +cfg.pace); await sleep(800); }
+    for (let i = 0; i < copies; i++) { say(`Printing ${i + 1} of ${copies}…`); await Printer.link.send(bytes, SPEEDS[cfg.speed] || SPEEDS.fast); await sleep(800); }
     say('Sent to printer.'); ok = true;
   } catch (e) { say('Print failed: ' + e.message); }
   busy = false; $('#print').disabled = $('#test').disabled = false;

@@ -26,9 +26,10 @@ label.f{display:block;font-size:13px;color:var(--mut);margin-top:10px}
 label.f>input,label.f>select{display:block;width:100%;margin-top:3px;color:var(--ink)}
 input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc)}
 .chk{display:flex;gap:8px;align-items:center;min-height:44px}.chk input{flex:none;min-height:0;width:22px;height:22px}
-video{width:100%;border-radius:14px;background:#000;display:none}
+video{width:100%;border-radius:14px;background:#000;display:none;object-fit:cover}
 video.mirror{transform:scaleX(-1)}
-.stage{position:relative}
+.stage{position:relative;overflow:hidden;border-radius:14px;width:min(100%,52dvh * var(--r,1.33));aspect-ratio:var(--r,1.33);margin:0 auto}
+.stage video{height:100%}
 #count{position:absolute;inset:0;display:grid;place-items:center;font-size:110px;color:#fff;text-shadow:0 2px 14px #000;pointer-events:none}
 #thumbs{display:flex;gap:8px;overflow-x:auto;margin-top:10px}
 .th{flex:0 0 96px}.th canvas{width:96px;height:96px;object-fit:cover;border-radius:10px;border:3px solid transparent}
@@ -65,7 +66,7 @@ body.booth #booth{display:flex;flex-direction:column;align-items:center;justify-
 .art{display:flex;flex-direction:column;gap:4px;width:60px;height:104px;background:#fff;border:1px solid var(--line);padding:5px}
 .art span{display:flex;gap:4px;flex:1}.art i{flex:1;background:var(--acc)}
 #booth .strip{width:auto;max-width:100%;max-height:40dvh;margin:auto;box-shadow:0 4px 18px #0002;background:#fff}
-#booth .stage video{max-height:52dvh;object-fit:contain;background:none}
+#booth .stage video{max-height:none;background:#000}
 /* touch */
 button,.btn,select,summary,label.chk{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button:active:not(:disabled),.btn:active{transform:scale(.97);filter:brightness(.92)}
@@ -100,7 +101,8 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
 #booth .actions{flex:0 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
 #booth .actions>*{flex:none;margin:0;width:100%}
 #booth:not(:has(.media)) .actions{margin-block:auto}
-#booth .stage{width:100%;height:100%}
+#booth .media{container-type:size}
+#booth .stage{width:min(100cqw,100cqh * var(--r,1.33));height:auto}
 #booth .stage video{width:100%;height:100%;max-height:none}
 #booth .grid{width:100%;max-height:100%;overflow-y:auto}
 #booth .strip,#booth .strip.edit{max-height:100%;max-width:100%;min-height:0;margin:0}
@@ -132,7 +134,8 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
   <h1>Crema Photobooth</h1>
   <div class="row" style="margin:0">
     <span id="status">No printer</span>
-    <button id="connect" class="primary">Find Bluetooth printer</button>
+    <button id="usb" class="primary">USB printer</button>
+    <button id="connect">Bluetooth printer</button>
   </div>
 </header>
 <main>
@@ -215,17 +218,19 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
 
   <details class="card" data-tab-panel="printer">
     <summary>Printer settings</summary>
+    <label class="f">Printer model<select data-k="profile"><option value="xp58">Xprinter XP-58IIB (main)</option><option value="oc210">Officom OC-PT210</option><option value="esc58">Other 58 mm receipt printer (ESC/POS)</option><option value="esc80">Other 80 mm receipt printer (ESC/POS)</option><option value="cat">Mini "cat" printer</option></select></label>
     <label class="f">Printer type (command language)<select data-k="proto"><option value="escpos">ESC/POS (most receipt printers)</option><option value="cat">Mini "cat" printer (GB01, GB03, MX series)</option></select></label>
     <label class="f">Paper width<select data-k="width"><option value="384">58 mm (384 dots)</option><option value="576">80 mm (576 dots)</option></select></label>
     <label class="f">Photo style<select data-k="dither"><option value="floyd">Smooth (Floyd-Steinberg)</option><option value="atkinson">Crisp (Atkinson)</option><option value="bayer">Bayer (ordered)</option><option value="halftone">Halftone (newspaper dots)</option><option value="threshold">Threshold (pure black and white)</option><option value="ascii">ASCII art (text characters)</option></select></label>
     <label class="f">Brightness<input data-k="bright" type="range" min="-80" max="80"></label>
     <label class="f">Contrast<input data-k="contrast" type="range" min="-60" max="100"></label>
     <label class="f">Darkness (cat printers only)<input data-k="energy" type="range" min="4000" max="40000" step="1000"></label>
-    <label class="f">Send speed: delay between packets in ms (raise if print is garbled)<input data-k="pace" type="range" min="0" max="80"></label>
+    <label class="f">Transfer speed (faster = fewer lines; use Safe if print is garbled)<select data-k="speed"><option value="fastest">Fastest</option><option value="fast">Fast</option><option value="safe">Safe (slow)</option></select></label>
+    <label class="f">Print heat (ESC/POS printers)<select data-k="heat"><option value="default">Printer default</option><option value="light">Light, faster</option><option value="standard">Standard</option><option value="dark">Dark, slower</option></select></label>
     <label class="f">Bottom space in mm (raise if the last text is cut off)<input data-k="tail" type="range" min="0" max="40"></label>
     <label class="f">Extra paper feed after print (dots)<input data-k="feed" type="range" min="0" max="240" step="8"></label>
     <label class="f">Custom Bluetooth service ID (only if your printer is not detected)<input data-k="uuid" type="text" placeholder="e.g. 0000fff0-0000-1000-8000-00805f9b34fb"></label>
-    <div class="row"><button id="serial">Connect paired / USB printer (serial)</button><button id="test">Test print</button></div>
+    <div class="row"><button id="usb2">Connect by USB cable</button><button id="serial">Serial / paired</button><button id="test">Test print</button></div>
   </details>
 </div>
 
