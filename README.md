@@ -26,5 +26,8 @@ Main printer: Xprinter XP-58IIB (58 mm, ESC/POS, 90 mm/s). Pick the model in Pri
 - Customer styles: tick which layouts customers see, or add your own.
 - Strips save as CODE.jpg (colour) and CODE-print.png (thermal) in Downloads.
 
-## Files (upload all 13)
-index.html, app.js, printer.js, kiosk.js, stickers.js, sw.js, manifest.webmanifest, icon.svg, README.md, mobile.js, icon-192.png, icon-512.png, icon-maskable.png
+## Designs
+Classic, Receipt, Boarding pass, Breaking news, Now playing. Customers pick one after choosing a style. Staff: Home tab > Customer styles > tick the designs to offer (tick one to skip the choice), or pick one under Design.
+
+## Files (upload all 14)
+index.html, themes.js, app.js, printer.js, kiosk.js, stickers.js, sw.js, manifest.webmanifest, icon.svg, README.md, mobile.js, icon-192.png, icon-512.png, icon-maskable.png

@@ -3,7 +3,8 @@
 // Built-in styles change only the photo arrangement. Staff-added styles keep their whole look.
 const BUILT_IN = [['Classic strip (3)', '3 photos', true], ['Long strip (4)', '4 photos', true], ['Grid 2 x 2', '4-photo grid', true],
   ['Single portrait', '1 big photo', true], ['Hero + 2', '1 big + 2 small', false], ['2 + Hero', '2 small + 1 big', false], ['Contact sheet (6)', '6 photos', false]];
-let custom = store.get('pb.styles', []), shown = store.get('pb.shown', {});
+let custom = store.get('pb.styles', []), shown = store.get('pb.shown', {}), themeOn = store.get('pb.themes', {});
+const allThemes = () => THEME_LIST.map(([key, name]) => ({ key, name, on: themeOn[key] ?? true }));
 const allStyles = () => [
   ...BUILT_IN.map(([key, name, on]) => ({ name, on: shown[name] ?? on, rows: toRows(PRESETS[key]) })),
   ...custom.map(c => ({ name: c.name, on: shown[c.name] ?? true, rows: c.look.rows, look: c.look, mine: true }))
@@ -20,11 +21,11 @@ function show(name, title, ...kids) {
   const brand = el('div', { className: 'brand', textContent: cfg.title || 'Photobooth' });
   doubleTapToExit(brand);
   if (!kids.includes(stage)) $('#camHome').append(stage);   // never drop the camera view from the page
-  const isMedia = k => k === stage || /\b(strip|grid)\b/.test(k.className);
+  const isMedia = k => k === stage || /\b(strip|grid|designs)\b/.test(k.className);
   const media = kids.filter(isMedia), rest = kids.filter(k => !isMedia(k));
   root.replaceChildren(brand, el('h2', { textContent: title }),
     ...(media.length ? [el('div', { className: 'media' }, ...media)] : []), el('div', { className: 'actions' }, ...rest));
-  const wait = { layout: 60, ready: 120, review: 90, stickers: 120, failed: 60, done: 10 }[name];
+  const wait = { layout: 60, design: 60, ready: 120, review: 90, stickers: 120, failed: 60, done: 10 }[name];
   // An idle review still counts as a finished strip, so save it before resetting.
   if (wait) idle = setTimeout(async () => { if (name === 'review' || name === 'stickers') await saveFinal(); home(); }, wait * 1000);
 }
@@ -51,7 +52,22 @@ function layouts() {
 async function choose(st) {
   Object.assign(cfg, structuredClone(staffLook), structuredClone(st.look || { rows: st.rows }));
   await setLogo(cfg.logo); showRows(); syncInputs();
-  if (screen === 'layout') ready();
+  if (screen !== 'layout') return;
+  const on = allThemes().filter(t => t.on), fixed = st.look?.theme;      // a staff-made style keeps its own design
+  if (fixed || on.length < 2) { if (!fixed && on.length) cfg.theme = on[0].key; ready(); } else designs();
+}
+function designs() {
+  reset();
+  const keep = cfg.theme, cards = allThemes().filter(t => t.on).map(t => {
+    cfg.theme = t.key;
+    const m = render(), c = el('canvas', { width: m.w, height: m.h });
+    c.getContext('2d').putImageData(m.image, 0, 0);
+    const b = button('', () => { cfg.theme = t.key; ready(); });
+    b.append(c, el('b', { textContent: t.name }));
+    return b;
+  });
+  cfg.theme = keep;
+  show('design', '2. Pick your design', el('div', { className: 'designs' }, ...cards), button('Back', layouts));
 }
 async function ready() {
   reset();
@@ -59,7 +75,7 @@ async function ready() {
   if (only) { if (stream && facing !== only) stopCamera(); facing = only; }
   const go = button('Opening camera…', capture, 'big'); go.disabled = true;
   const flip = button('Switch camera', async () => { go.disabled = true; await startCamera({ side: facing === 'user' ? 'environment' : 'user' }); go.disabled = !stream; });
-  show('ready', '2. Get ready', stage,
+  show('ready', '3. Get ready', stage,
     el('p', { id: 'boothInfo', textContent: `${slots()} photo${slots() > 1 ? 's' : ''}, ${$('#delay').value}-second countdown each` }),
     go, el('div', { className: only ? '' : 'two' }, button('Back', () => { stopCamera(); layouts(); }), ...(only ? [] : [flip])));
   while (opening) await sleep(100);                      // an earlier request may still be finishing
@@ -84,7 +100,7 @@ function review(note = '') {
   c.getContext('2d').putImageData(m.image, 0, 0);
   const pick = [1, 2].map(n => button(`${n} cop${n > 1 ? 'ies' : 'y'}`, () => { copies = n; review(); }, n === copies ? 'on' : ''));
   const print = Printer.link ? button('Print', printIt, 'big') : button('Finish', async () => { await saveFinal(); done(); }, 'big');
-  show('review', '3. Looking good?', c, button('Add stickers 🎉', decorate),
+  show('review', '4. Looking good?', c, button('Add stickers 🎉', decorate),
     el('p', { textContent: note || (Printer.link ? '' : 'Printer not connected. Please ask our staff.') }),
     ...(Printer.link ? [el('div', { className: 'two' }, ...pick)] : []), print,
     el('div', { className: 'two' }, button('Retake', ready), button('Cancel', home)));
@@ -158,6 +174,17 @@ function showStyles() {
     return row;
   }));
 }
+function showThemes() {
+  $('#themeList').replaceChildren(...allThemes().map(t => {
+    const box = el('input', { type: 'checkbox', checked: t.on });
+    box.onchange = () => {
+      if (!box.checked && allThemes().filter(x => x.on).length === 1) { box.checked = true; return say('Keep at least one design on.'); }
+      themeOn[t.key] = box.checked; store.set('pb.themes', themeOn);
+    };
+    return el('div', { className: 'styleRow' }, el('label', { className: 'chk' }, box, t.name));
+  }));
+}
+showThemes();
 $('#addStyle').onclick = () => {
   const name = prompt('Name customers will see for this style')?.trim().slice(0, 30);
   if (!name) return;

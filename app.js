@@ -11,9 +11,9 @@ const PRESETS = {
 };
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
-  title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
+  theme: 'classic', title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
   proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, frontCam: '', backCam: '', boothCams: 'both', autoLight: true, ev: 0, look: 'photo', lookAmt: 50, speed: 'fast', heat: 'default', pace: 20, profile: 'xp58', feed: 96, tail: 15, uuid: '' };
-const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo', 'look', 'lookAmt'];
+const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo', 'look', 'lookAmt', 'theme'];
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -53,13 +53,13 @@ function textLine(g, text, size, W, y, bold) {
   return Math.round(size * 1.35);
 }
 function layoutBoxes(W) {
-  const inner = W - cfg.margin * 2; let y = 0; const boxes = [];
+  const E = eff(), inner = W - E.margin * 2; let y = 0; const boxes = [];
   for (const r of cfg.rows) {
-    const w = Math.floor((inner - cfg.gap * (r.n - 1)) / r.n), h = Math.round(w * r.h);
-    for (let i = 0; i < r.n; i++) boxes.push({ x: cfg.margin + i * (w + cfg.gap), y, w, h });
-    y += h + cfg.gap;
+    const w = Math.floor((inner - E.gap * (r.n - 1)) / r.n), h = Math.round(w * r.h);
+    for (let i = 0; i < r.n; i++) boxes.push({ x: E.margin + i * (w + E.gap), y, w, h });
+    y += h + E.gap;
   }
-  return { boxes, height: Math.max(0, y - cfg.gap) };
+  return { boxes, height: Math.max(0, y - E.gap) };
 }
 // The camera view takes the exact shape of the next photo slot, cropped the same way as the print.
 function frameStage() {
@@ -72,50 +72,60 @@ function drawPhoto(g, p, b, top) {
 }
 // Same layout as the print, drawn about 1600 px wide in full colour with no dithering.
 function renderColor(height) {
-  const W = +cfg.width, S = W / 384, K = 1600 / W, { boxes, height: grid } = layoutBoxes(W);
+  const W = +cfg.width, S = W / 384, K = 1600 / W, { boxes, height: grid } = layoutBoxes(W), TH = T(), E = eff();
   const c = document.createElement('canvas'); c.width = 1600; c.height = Math.round(height * K);
   const g = c.getContext('2d'); g.scale(K, K); g.imageSmoothingQuality = 'high';
-  g.fillStyle = '#fff'; g.fillRect(0, 0, W, height);
+  g.fillStyle = TH.paper || '#fff'; g.fillRect(0, 0, W, height);
   let y = 12;
+  if (TH.header) y = TH.header(g, W, S, y, 'color');
+  else {
   if (logoImg) {
     const w = Math.min(W * .6, logoImg.width), h = Math.round(logoImg.height * w / logoImg.width);
     g.drawImage(logoImg, (W - w) / 2, y, w, h); y += h + 10;
   }
   if (cfg.title) y += textLine(g, cfg.title, Math.round(40 * S), W, y, true) + 4;
   if (cfg.codePos === 'header') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true) + 4;
+  }
   const top = y;
   boxes.forEach((b, i) => {
-    g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, cfg.radius); g.clip();
+    g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, E.radius); g.clip();
     if (photos[i]) drawPhoto(g, photos[i], b, top);
     else { g.fillStyle = '#ddd'; g.fillRect(b.x, top + b.y, b.w, b.h); }
     g.restore();
-    if (cfg.border) {
-      g.lineWidth = +cfg.border; g.strokeStyle = '#000';
-      roundRect(g, b.x + cfg.border / 2, top + b.y + cfg.border / 2, b.w - cfg.border, b.h - cfg.border, cfg.radius); g.stroke();
+    if (E.border) {
+      g.lineWidth = +E.border; g.strokeStyle = '#000';
+      roundRect(g, b.x + E.border / 2, top + b.y + E.border / 2, b.w - E.border, b.h - E.border, E.radius); g.stroke();
     }
   });
   y = top + grid + 12;
+  if (TH.footer) y = TH.footer(g, W, S, y, slots(), 'color');
+  else {
   if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
   if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
   if (cfg.codePos === 'footer') textLine(g, photoCode(), Math.round(18 * S), W, y, true);
+  }
+  TH.deco?.(g, W, height, S, 'color');
   drawStickers(g, W, false);
   return c;
 }
 // Photos are dithered; text, logo edges and borders stay solid.
 function render() {
   frameStage();
-  const W = +cfg.width, S = W / 384, { boxes, height } = layoutBoxes(W);
+  const W = +cfg.width, S = W / 384, { boxes, height } = layoutBoxes(W), TH = T(), E = eff();
   const logoW = logoImg ? Math.min(W * .6, logoImg.width) : 0, logoH = logoImg ? Math.round(logoImg.height * logoW / logoImg.width) : 0;
-  const c = document.createElement('canvas'); c.width = W; c.height = Math.ceil(height + logoH + 260 * S);
+  const c = document.createElement('canvas'); c.width = W; c.height = Math.ceil(height + logoH + 460 * S);
   const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   let y = 12;
+  if (TH.header) y = TH.header(g, W, S, y, 'mono');
+  else {
   if (logoImg) { g.drawImage(logoImg, (W - logoW) / 2, y, logoW, logoH); y += logoH + 10; }
   if (cfg.title) y += textLine(g, cfg.title, Math.round(40 * S), W, y, true) + 4;
   if (cfg.codePos === 'header') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true) + 4;
+  }
   const top = y;
   boxes.forEach((b, i) => {
-    g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, cfg.radius); g.clip();
+    g.save(); roundRect(g, b.x, top + b.y, b.w, b.h, E.radius); g.clip();
     const p = photos[i];
     if (p) {
       drawPhoto(g, p, b, top);
@@ -131,14 +141,18 @@ function render() {
   const img = g.createImageData(W, c.height);
   mono.forEach((v, i) => { const s = v ? 0 : 255; img.data.set([s, s, s, 255], i * 4); });
   g.putImageData(img, 0, 0);
-  if (cfg.border) {
-    g.lineWidth = +cfg.border; g.strokeStyle = '#000';
-    for (const b of boxes) { roundRect(g, b.x + cfg.border / 2, top + b.y + cfg.border / 2, b.w - cfg.border, b.h - cfg.border, cfg.radius); g.stroke(); }
+  if (E.border) {
+    g.lineWidth = +E.border; g.strokeStyle = '#000';
+    for (const b of boxes) { roundRect(g, b.x + E.border / 2, top + b.y + E.border / 2, b.w - E.border, b.h - E.border, E.radius); g.stroke(); }
   }
   y = top + height + 12;
+  if (TH.footer) y = TH.footer(g, W, S, y, slots(), 'mono');
+  else {
   if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
   if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
   if (cfg.codePos === 'footer') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true);
+  }
+  TH.deco?.(g, W, Math.ceil(y + 8), S, 'mono');
   drawStickers(g, W, true);
   const final = g.getImageData(0, 0, W, Math.ceil(y + 8));
   const px = new Uint8Array(W * final.height);
@@ -526,6 +540,7 @@ function showRows() {
     box.append(d);
   });
 }
+THEME_LIST.forEach(([k, n]) => $('#themeSel').add(new Option(n, k)));
 function syncInputs() {
   $('#tailVal').textContent = cfg.tail;
   document.querySelectorAll('[data-k]').forEach(el => {
