@@ -12,7 +12,7 @@ const PRESETS = {
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
   theme: 'classic', title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
-  proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, frontCam: '', backCam: '', boothCams: 'both', autoLight: true, ev: 0, look: 'photo', lookAmt: 50, speed: 'fast', heat: 'default', pace: 20, profile: 'xp58', feed: 96, tail: 15, uuid: '' };
+  output: 'thermal', paper: 'p4x6', sheet: 'double', proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, frontCam: '', backCam: '', boothCams: 'both', autoLight: true, ev: 0, look: 'photo', lookAmt: 50, speed: 'fast', heat: 'default', pace: 20, profile: 'xp58', feed: 96, tail: 15, uuid: '' };
 const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo', 'look', 'lookAmt', 'theme'];
 
 const store = {
@@ -474,11 +474,14 @@ $('#shoot').onclick = async () => {
   const lock = on => ['#camBtn', '#flip', '#cams'].forEach(q => { $(q).disabled = on; });
   lock(true);
   if (photos.length >= slots()) { photos = []; showThumbs(); draw(); }
+  Extras.reset();
   const v = $('#video');
   say(''); noTorch = false;
   try {
   while (photos.length < slots()) {
+    const stopWatch = Extras.watch(v);                     // remembers the last moments for the Boomerang
     for (let s = +$('#delay').value; s > 0; s--) { $('#count').textContent = s; await sleep(1000); }
+    stopWatch();
     $('#count').textContent = '📸';
     const flashOff = await flashOn();
     try {
@@ -490,6 +493,7 @@ $('#shoot').onclick = async () => {
     } finally { flashOff(); }
     await sleep(700);
   }
+    Extras.finish();
     if (cfg.autosave && !document.body.classList.contains('booth')) { await saveStrip(); say(`Saved ${photoCode()} to Downloads.`); }
     if (noTorch) say('No flash fired: the browser cannot use one on this camera. Try another back camera.');
   } catch { say('Camera stopped. Tap Start camera and try again.'); }
@@ -517,6 +521,7 @@ async function saveStrip() {
   c.width = r.w; c.height = r.h; c.getContext('2d').putImageData(r.image, 0, 0);
   await saveCanvas(c, `${name}-print.png`, 'image/png');
   await saveCanvas(renderColor(r.h), `${name}.jpg`, 'image/jpeg');
+  await Extras.save(name);
 }
 
 // Save again only if something changed since the last save (for example, stickers).
@@ -541,6 +546,7 @@ function showRows() {
   });
 }
 THEME_LIST.forEach(([k, n]) => $('#themeSel').add(new Option(n, k)));
+Object.entries(PAPERS).forEach(([k, p]) => $('#paperSel').add(new Option(p.label, k)));
 function syncInputs() {
   $('#tailVal').textContent = cfg.tail;
   document.querySelectorAll('[data-k]').forEach(el => {
@@ -603,11 +609,12 @@ $('#import').onchange = async e => {
 /* ---------- printing ---------- */
 // Printer models: picking one sets the values that suit it. Anything can still be changed afterwards.
 const PROFILES = {
-  xp58: { proto: 'escpos', width: '384', speed: 'fast', heat: 'default' },       // Xprinter XP-58IIB, 90 mm/s
-  oc210: { proto: 'escpos', width: '384', speed: 'fast', heat: 'default' },      // Officom OC-PT210
-  esc58: { proto: 'escpos', width: '384', speed: 'safe', heat: 'default' },      // any other 58 mm ESC/POS
-  esc80: { proto: 'escpos', width: '576', speed: 'safe', heat: 'default' },      // any 80 mm ESC/POS
-  cat: { proto: 'cat', width: '384', speed: 'safe', heat: 'default' }            // mini "cat" printers
+  xp58: { output: 'thermal', proto: 'escpos', width: '384', speed: 'fast', heat: 'default' },       // Xprinter XP-58IIB, 90 mm/s
+  oc210: { output: 'thermal', proto: 'escpos', width: '384', speed: 'fast', heat: 'default' },      // Officom OC-PT210
+  esc58: { output: 'thermal', proto: 'escpos', width: '384', speed: 'safe', heat: 'default' },      // any other 58 mm ESC/POS
+  esc80: { output: 'thermal', proto: 'escpos', width: '576', speed: 'safe', heat: 'default' },      // any 80 mm ESC/POS
+  cat: { output: 'thermal', proto: 'cat', width: '384', speed: 'safe', heat: 'default' },           // mini "cat" printers
+  color: { output: 'color', paper: 'p4x6', sheet: 'double' }                                         // colour photo printer, system print
 };
 const connected = name => { $('#status').textContent = '● ' + name; say('Connected to ' + name + '. Run a test print first.'); };
 async function connect(how) {
@@ -630,6 +637,7 @@ function padBottom(m) {
 const SPEEDS = { safe: { chunk: 100, pace: 20 }, fast: { chunk: 180, pace: 6 }, fastest: { chunk: 244, pace: 2 } };
 const encode = m => cfg.proto === 'cat' ? catprinter(m, +cfg.feed, +cfg.energy) : escpos(m, +cfg.feed, cfg.heat);
 async function send(mono, copies) {
+  if (cfg.output === 'color') return sendColor(mono, copies);
   if (!Printer.link) return say('Connect a printer first, or use System print.');
   let ok = false;
   if (busy) return; busy = true; $('#print').disabled = $('#test').disabled = true;

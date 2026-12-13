@@ -105,9 +105,57 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
 #booth .stage{width:min(100cqw,100cqh * var(--r,1.33));height:auto}
 #booth .stage video{width:100%;height:100%;max-height:none}
 #booth .grid{width:100%;max-height:100%;overflow-y:auto}
-#booth .designs{display:flex;gap:12px;overflow-x:auto;width:100%;height:100cqh;scroll-snap-type:x mandatory;padding:2px;align-items:stretch}
-#booth .designs button{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 10px;scroll-snap-align:center;height:100%;min-height:0}
-#booth .designs canvas{height:calc(100cqh - 90px);width:auto;max-width:70vw;background:#fff;box-shadow:0 2px 10px #0002}
+#booth [hidden]{display:none!important}
+#booth .media:has(.designs){max-width:none}
+#booth .designs{display:flex;gap:12px;width:100%;height:100cqh;align-items:center;justify-content:center}
+#booth .designs button{flex:0 0 auto;align-self:center;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 10px;min-height:0;height:auto;border:3px solid transparent}
+#booth .designs b{white-space:nowrap;font-size:17px}
+#booth .designs canvas{width:auto;background:#fff;box-shadow:0 2px 10px #0002}
+#booth .designs.car{justify-content:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;scrollbar-width:none;gap:14px;overscroll-behavior-x:contain}
+#booth .designs.car::-webkit-scrollbar{display:none}
+#booth .designs.car button{scroll-snap-align:center;scroll-snap-stop:always;transform:scale(.84);opacity:.5;transition:transform .3s ease,opacity .3s ease}
+#booth .designs.car button.on{transform:none;opacity:1;border-color:var(--acc)}
+.dots{display:flex;gap:8px;justify-content:center;align-items:center;min-height:14px}
+.dots i{width:8px;height:8px;border-radius:99px;background:#cdbba8;transition:width .25s,background .25s}
+.dots i.on{width:22px;background:var(--acc)}
+/* touch */
+button,.btn,select,summary,label.chk{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:active:not(:disabled),.btn:active{transform:scale(.97);filter:brightness(.92)}
+summary{min-height:48px!important;line-height:48px}
+input[type=range]{height:48px}
+#msg{max-width:1100px;margin:0 auto;padding:0 16px 8px}
+#tabs{display:none}
+@media (max-width:760px), (pointer:coarse) and (max-width:1000px){
+  body:not(.booth){padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  header{position:sticky;top:0;z-index:5}
+  main{display:block;padding:10px;max-width:640px}
+  .side{position:static}
+  [data-tab-panel]{display:none}
+  body[data-tab=home] [data-tab-panel=home],body[data-tab=photos] [data-tab-panel=photos],body[data-tab=design] [data-tab-panel=design],body[data-tab=printer] [data-tab-panel=printer],body[data-tab=print] [data-tab-panel=print]{display:block}
+  #tabs{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  #tabs button{flex-direction:column;border:0;background:none;padding:4px 0;min-height:60px;font-size:12px;line-height:1.2}
+  #tabs button span{font-size:22px}
+  #tabs button[aria-current=true]{background:#efe3d3;font-weight:700}
+  body:not(.booth) #msg:not(:empty){position:fixed;left:10px;right:10px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:11;background:#3b2a20;color:#fff;border-radius:12px;padding:12px 16px}
+  [data-tab-panel=photos] .row>button,[data-tab-panel=photos] .row>.btn{flex:1 1 40%}
+  #shoot{min-height:60px}
+  #preview{width:auto;max-width:100%;max-height:44dvh}
+}
+/* booth: one screen, no scrolling, actions at the bottom within thumb reach */
+html:has(body.booth),body.booth{overscroll-behavior:none;overflow:hidden}
+body.booth{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.booth #msg,body.booth #tabs{display:none}
+body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-height:0;justify-content:flex-start;gap:8px;overflow:hidden;padding:calc(6px + env(safe-area-inset-top)) 16px calc(var(--navpad,16px) + env(safe-area-inset-bottom))}
+#booth h2{font-size:clamp(20px,6vw,30px)}
+#booth .brand{padding:6px;flex:none}
+#booth .media{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px}
+#booth .actions{flex:0 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+#booth .actions>*{flex:none;margin:0;width:100%}
+#booth:not(:has(.media)) .actions{margin-block:auto}
+#booth .media{container-type:size}
+#booth .stage{width:min(100cqw,100cqh * var(--r,1.33));height:auto}
+#booth .stage video{width:100%;height:100%;max-height:none}
+#booth .grid{width:100%;max-height:100%;overflow-y:auto}
 #booth .strip,#booth .strip.edit{max-height:100%;max-width:100%;min-height:0;margin:0}
 #booth button{min-height:56px}
 #booth .big{min-height:72px}
@@ -148,6 +196,12 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
     <div class="row" style="margin:0"><button id="boothBtn" class="primary" style="flex:1;min-height:60px">Start booth mode</button><button id="pinBtn">Staff PIN</button></div>
     <p style="font-size:13px;color:var(--mut);margin:8px 0 0">Connect the printer first. To come back here, double tap the shop name.</p>
   </section>
+  <details class="card" data-tab-panel="home">
+    <summary>GIF and Boomerang</summary>
+    <p style="font-size:13px;color:var(--mut);margin:0">Optional extras saved with each strip (needs Auto-save on). Customers can switch them off on the Get ready screen. They are digital only: the thermal printer prints the strip.</p>
+    <label class="chk"><input id="xGif" type="checkbox"> Animated GIF of the photos</label>
+    <label class="chk"><input id="xBoom" type="checkbox"> Boomerang (the countdown, played forward and back)</label>
+  </details>
   <details class="card" data-tab-panel="home">
     <summary>Customer styles</summary>
     <p style="font-size:13px;color:var(--mut);margin:0">Ticked styles appear in booth mode. To add one, set up the layout, text and logo below, then tap Add.</p>
@@ -224,7 +278,11 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
 
   <details class="card" data-tab-panel="printer">
     <summary>Printer settings</summary>
-    <label class="f">Printer model<select data-k="profile"><option value="xp58">Xprinter XP-58IIB (main)</option><option value="oc210">Officom OC-PT210</option><option value="esc58">Other 58 mm receipt printer (ESC/POS)</option><option value="esc80">Other 80 mm receipt printer (ESC/POS)</option><option value="cat">Mini "cat" printer</option></select></label>
+    <label class="f">Printer model<select data-k="profile"><option value="xp58">Xprinter XP-58IIB (main)</option><option value="oc210">Officom OC-PT210</option><option value="esc58">Other 58 mm receipt printer (ESC/POS)</option><option value="esc80">Other 80 mm receipt printer (ESC/POS)</option><option value="cat">Mini "cat" printer</option><option value="color">Colour photo printer (system print)</option></select></label>
+    <label class="f">Output<select data-k="output"><option value="thermal">Thermal: black and white dots</option><option value="color">Colour printer: full colour</option></select></label>
+    <label class="f">Colour paper<select data-k="paper" id="paperSel"></select></label>
+    <label class="f">Colour sheet<select data-k="sheet"><option value="double">Two strips side by side (cut in half)</option><option value="single">One strip, centred</option></select></label>
+    <div class="row" id="driverBtns"></div>
     <label class="f">Printer type (command language)<select data-k="proto"><option value="escpos">ESC/POS (most receipt printers)</option><option value="cat">Mini "cat" printer (GB01, GB03, MX series)</option></select></label>
     <label class="f">Paper width<select data-k="width"><option value="384">58 mm (384 dots)</option><option value="576">80 mm (576 dots)</option></select></label>
     <label class="f">Photo style<select data-k="dither"><option value="floyd">Smooth (Floyd-Steinberg)</option><option value="atkinson">Crisp (Atkinson)</option><option value="bayer">Bayer (ordered)</option><option value="halftone">Halftone (newspaper dots)</option><option value="threshold">Threshold (pure black and white)</option><option value="ascii">ASCII art (text characters)</option></select></label>
@@ -263,7 +321,9 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
 <script src="printer.js"></script>
 <script src="stickers.js"></script>
 <script src="themes.js"></script>
+<script src="output.js"></script>
 <script src="app.js"></script>
+<script src="extras.js"></script>
 <script src="kiosk.js"></script>
 <script src="mobile.js"></script>
 </body>

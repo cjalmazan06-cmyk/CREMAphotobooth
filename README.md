@@ -29,5 +29,15 @@ Main printer: Xprinter XP-58IIB (58 mm, ESC/POS, 90 mm/s). Pick the model in Pri
 ## Designs
 Classic, Receipt, Boarding pass, Breaking news, Now playing. Customers pick one after choosing a style. Staff: Home tab > Customer styles > tick the designs to offer (tick one to skip the choice), or pick one under Design.
 
-## Files (upload all 14)
+## GIF and Boomerang
+Staff: Settings > "GIF and Boomerang" > tick which extras to offer. Customers then see **GIF: On/Off** and **Boomerang: On/Off** buttons on the Get ready screen.
+- Needs **Auto-save** on. Files are saved as `<code>-gif.gif` and `<code>-boomerang.gif` next to the strip (digital only, not printed).
+- Chrome may ask once to allow multiple downloads: tap Allow.
+
+## Colour printers (future-ready)
+- Printer model **Colour printer** (or Output = Colour) renders the strip at 300 dpi on a paper size you choose (4x6, 5x7, A6, A4, mini, square, wide). "Two strips per 4x6" fits a double sheet.
+- Today it prints through the system print dialog, so any colour printer installed on the device works. For no dialog, run Chrome with `--kiosk-printing` and set the default printer.
+- Adding a direct driver: call `Printer.register('id',{label:'Name',kind:'image',connect(){ Printer.link={kind:'image',name:'Name',async send(canvas,{copies,paper}){/* send canvas */}}; return Printer.link }})`. A button appears under Colour printer drivers.
+
+## Files (upload all 16)
 index.html, themes.js, app.js, printer.js, kiosk.js, stickers.js, sw.js, manifest.webmanifest, icon.svg, README.md, mobile.js, icon-192.png, icon-512.png, icon-maskable.png

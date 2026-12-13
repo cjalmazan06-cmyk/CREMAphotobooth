@@ -16,7 +16,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const button = (text, onclick, cls = '') => el('button', { textContent: text, onclick, className: cls });
 
 function show(name, title, ...kids) {
-  screen = name; clearTimeout(idle);
+  screen = name; clearTimeout(idle); designRO?.disconnect();
   stickersChanged = staffStickers;                       // the sticker screen sets its own afterwards
   const brand = el('div', { className: 'brand', textContent: cfg.title || 'Photobooth' });
   doubleTapToExit(brand);
@@ -29,7 +29,7 @@ function show(name, title, ...kids) {
   // An idle review still counts as a finished strip, so save it before resetting.
   if (wait) idle = setTimeout(async () => { if (name === 'review' || name === 'stickers') await saveFinal(); home(); }, wait * 1000);
 }
-function reset() { clearStickers(); photos = []; selected = 0; copies = 1; showThumbs(); draw(); }
+function reset() { Extras.reset(); clearStickers(); photos = []; selected = 0; copies = 1; showThumbs(); draw(); }
 function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; $('#shoot').disabled = true; }
 
 function home() {
@@ -56,18 +56,54 @@ async function choose(st) {
   const on = allThemes().filter(t => t.on), fixed = st.look?.theme;      // a staff-made style keeps its own design
   if (fixed || on.length < 2) { if (!fixed && on.length) cfg.theme = on[0].key; ready(); } else designs();
 }
+let designRO = null;
 function designs() {
   reset();
-  const keep = cfg.theme, cards = allThemes().filter(t => t.on).map(t => {
+  const keep = cfg.theme, list = allThemes().filter(t => t.on);
+  const cards = list.map(t => {
     cfg.theme = t.key;
-    const m = render(), c = el('canvas', { width: m.w, height: m.h });
-    c.getContext('2d').putImageData(m.image, 0, 0);
-    const b = button('', () => { cfg.theme = t.key; ready(); });
-    b.append(c, el('b', { textContent: t.name }));
-    return b;
+    const m = render(), c = el('canvas', { width: m.w, height: m.h }), b = el('button');
+    c.getContext('2d').putImageData(m.image, 0, 0); b.append(c, el('b', { textContent: t.name }));
+    return { t, b, c, ratio: m.w / m.h };
   });
   cfg.theme = keep;
-  show('design', '2. Pick your design', el('div', { className: 'designs' }, ...cards), button('Back', layouts));
+  let active = Math.max(0, list.findIndex(t => t.key === keep)), car = false, raf = 0;
+  const track = el('div', { className: 'designs' }, ...cards.map(x => x.b)), dots = el('div', { className: 'dots' }, ...cards.map(() => el('i')));
+  const pick = x => { cfg.theme = x.t.key; ready(); };
+  const pickBtn = button('', () => pick(cards[active]), 'big');
+  const mark = i => {
+    active = i; cards.forEach((x, j) => x.b.classList.toggle('on', car && j === i));
+    [...dots.children].forEach((d, j) => d.classList.toggle('on', j === i)); pickBtn.textContent = 'Choose ' + cards[i].t.name;
+  };
+  const center = (i, smooth) => {
+    const b = cards[i].b; track.style.scrollBehavior = smooth ? 'smooth' : 'auto';
+    track.scrollTo({ left: b.offsetLeft - (track.clientWidth - b.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'instant' });
+  };
+  cards.forEach((x, i) => x.b.onclick = () => (!car || i === active) ? pick(x) : center(i, true));
+  // Everything fits on screen: show all designs side by side. Too small (phones): swipeable carousel.
+  const fit = () => {
+    const media = track.parentElement; if (!media?.clientWidth) return;
+    const aw = media.clientWidth, ah = media.clientHeight, n = cards.length;
+    const lab = cards.map(x => x.b.lastChild.offsetWidth);               // a name can be wider than its picture
+    const need = h => cards.reduce((s, x, i) => s + Math.max(x.ratio * h, lab[i]) + 26, 12 * (n - 1));
+    let hFit = ah - 60; while (hFit >= 190 && need(hFit) > aw) hFit -= 6;
+    car = hFit < Math.max(190, (ah - 60) * .6);          // fits but would be tiny: use the larger carousel instead
+    track.classList.toggle('car', car); dots.hidden = pickBtn.hidden = !car;
+    const H = Math.max(80, car ? ah - 66 : hFit);
+    cards.forEach(x => { x.c.style.height = H + 'px'; });
+    track.style.paddingInline = car ? `${(aw - cards[0].b.offsetWidth) / 2}px ${(aw - cards.at(-1).b.offsetWidth) / 2}px` : '';
+    mark(active); if (car) center(active, false);
+  };
+  track.addEventListener('scroll', () => {
+    if (!car) return; cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const mid = track.scrollLeft + track.clientWidth / 2;
+      let best = 0, d = 1e9; cards.forEach((x, i) => { const dd = Math.abs(x.b.offsetLeft + x.b.offsetWidth / 2 - mid); if (dd < d) { d = dd; best = i; } });
+      if (best !== active) { mark(best); navigator.vibrate?.(8); }
+    });
+  });
+  show('design', '2. Pick your design', track, dots, pickBtn, button('Back', layouts));
+  designRO = new ResizeObserver(fit); designRO.observe(root); requestAnimationFrame(fit);
 }
 async function ready() {
   reset();
@@ -75,8 +111,13 @@ async function ready() {
   if (only) { if (stream && facing !== only) stopCamera(); facing = only; }
   const go = button('Opening camera…', capture, 'big'); go.disabled = true;
   const flip = button('Switch camera', async () => { go.disabled = true; await startCamera({ side: facing === 'user' ? 'environment' : 'user' }); go.disabled = !stream; });
+  const extras = [['gif', 'GIF'], ['boom', 'Boomerang']].filter(([k]) => Extras.offered[k]).map(([k, name]) => {
+    const b = button('', () => { Extras.want[k] = !Extras.want[k]; paint(); }), paint = () => { b.textContent = `${name}: ${Extras.want[k] ? 'On' : 'Off'}`; b.className = Extras.want[k] ? 'on' : ''; };
+    paint(); return b;
+  });
   show('ready', '3. Get ready', stage,
     el('p', { id: 'boothInfo', textContent: `${slots()} photo${slots() > 1 ? 's' : ''}, ${$('#delay').value}-second countdown each` }),
+    ...(extras.length ? [el('div', { className: extras.length > 1 ? 'two' : '' }, ...extras)] : []),
     go, el('div', { className: only ? '' : 'two' }, button('Back', () => { stopCamera(); layouts(); }), ...(only ? [] : [flip])));
   while (opening) await sleep(100);                      // an earlier request may still be finishing
   if (!go.isConnected) return;
@@ -96,13 +137,15 @@ async function capture() {
   review();
 }
 function review(note = '') {
-  const m = render(), c = el('canvas', { width: m.w, height: m.h, className: 'strip' });
-  c.getContext('2d').putImageData(m.image, 0, 0);
+  const m = render();
+  let c;
+  if (cfg.output === 'color') { c = renderColor(m.h); c.className = 'strip'; }      // show what the colour printer will print
+  else { c = el('canvas', { width: m.w, height: m.h, className: 'strip' }); c.getContext('2d').putImageData(m.image, 0, 0); }
   const pick = [1, 2].map(n => button(`${n} cop${n > 1 ? 'ies' : 'y'}`, () => { copies = n; review(); }, n === copies ? 'on' : ''));
-  const print = Printer.link ? button('Print', printIt, 'big') : button('Finish', async () => { await saveFinal(); done(); }, 'big');
+  const can = canPrint(), print = can ? button('Print', printIt, 'big') : button('Finish', async () => { await saveFinal(); done(); }, 'big');
   show('review', '4. Looking good?', c, button('Add stickers 🎉', decorate),
-    el('p', { textContent: note || (Printer.link ? '' : 'Printer not connected. Please ask our staff.') }),
-    ...(Printer.link ? [el('div', { className: 'two' }, ...pick)] : []), print,
+    el('p', { textContent: note || (can ? '' : 'Printer not connected. Please ask our staff.') }),
+    ...(can ? [el('div', { className: 'two' }, ...pick)] : []), print,
     el('div', { className: 'two' }, button('Retake', ready), button('Cancel', home)));
 }
 function decorate() {
@@ -123,7 +166,12 @@ async function printIt() {
   const m = render();
   if (await send(m, copies)) done(); else review('Printing did not work. Try again or ask our staff.');
 }
-function done() { stopCamera(); show('done', 'Thank you!', el('p', { textContent: 'Enjoy your photos.' }), el('p', { className: 'code', textContent: 'Your photo code: ' + photoCode() }), button('Done', home, 'big')); }
+async function done() {
+  stopCamera();
+  const url = await Extras.preview();                    // the looping Boomerang or GIF, if the customer asked for one
+  show('done', 'Thank you!', ...(url ? [el('img', { src: url, className: 'strip', alt: 'Your animation' })] : []),
+    el('p', { textContent: 'Enjoy your photos.' }), el('p', { className: 'code', textContent: 'Your photo code: ' + photoCode() }), button('Done', home, 'big'));
+}
 
 // Staff exit: double tap the shop name.
 let lastTap = 0;
