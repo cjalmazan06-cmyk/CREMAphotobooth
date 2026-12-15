@@ -116,6 +116,8 @@ const THEMES = {
     }
   },
 
+  ticketH: { label: 'Boarding pass (landscape)', landscape: true, paper: '#ffffff', box: { gap: 8, margin: 14, border: 2, radius: 0 } },
+
   /* ---- newspaper ---- */
   news: {
     label: 'Breaking news', paper: '#ece6d8', box: { gap: 8, margin: 14, border: 2, radius: 0 },
@@ -189,4 +191,39 @@ const THEMES = {
     deco(g, W, H, S) { g.save(); g.strokeStyle = '#000'; g.lineWidth = 2.4 * S; roundRect(g, 5 * S, 5 * S, W - 10 * S, H - 10 * S, 22 * S); g.stroke(); g.restore(); }
   }
 };
+
+/* ---- landscape ticket: designed sideways, printed rotated so the roll only feeds the ticket's length ---- */
+function landGeom(W) {
+  const S = W / 384, Ht = W, n = Math.max(1, cfg.rows.reduce((a, r) => a + r.n, 0));
+  const gap = 8 * S, m = 14 * S, headH = 34 * S, footH = 40 * S, stub = 104 * S, maxLen = 1150 * S;
+  const availH = Ht - 2 * m - headH - footH - 8 * S;
+  const ph = Math.floor(Math.min(availH, (maxLen - stub - 2 * m - gap * (n - 1)) / n));
+  const boxes = Array.from({ length: n }, (_, i) => ({ x: Math.round(m + i * (ph + gap)), y: Math.round(m + headH + 4 * S), w: ph, h: ph }));
+  const Lt = Math.ceil(2 * m + n * ph + gap * (n - 1) + stub);
+  return { boxes, Lt, Ht, S, m, headH, footH, stub, ph, n };
+}
+function drawTicketDeco(g, o, mode) {
+  const { Lt, Ht, S, m, headH, stub, ph } = o, bodyW = Lt - stub, ac = mode === 'color' ? '#7b2d2d' : '#000', r = seeded(photoCode());
+  g.save(); g.strokeStyle = '#000'; g.lineWidth = 2 * S; roundRect(g, 2 * S, 2 * S, Lt - 4 * S, Ht - 4 * S, 10 * S); g.stroke(); g.restore();
+  g.fillStyle = ac; roundRect(g, m, m, bodyW - m - 8 * S, headH, 7 * S); g.fill();
+  tx(g, `${shopName().toUpperCase()} AIR`, 15 * S, m + 10 * S, m + 9 * S, { bold: true, color: '#fff', max: bodyW * .5, sp: 1 * S });
+  tx(g, 'BOARDING PASS', 8 * S, bodyW - 8 * S - 34 * S, m + 13 * S, { bold: true, color: '#fff', align: 'right', sp: 1 * S });
+  plane(g, bodyW - 8 * S - 18 * S, m + headH / 2, 9 * S, '#fff');
+  const fy = m + headH + 4 * S + ph + 8 * S;
+  tx(g, 'DESTINATION', 7 * S, m + 2 * S, fy, { bold: true, sp: 1 * S });
+  tx(g, cfg.footer || 'Memories', 13 * S, m + 2 * S, fy + 10 * S, { bold: true, max: bodyW * .55 });
+  if (cfg.date) { tx(g, 'DATE', 7 * S, bodyW - 12 * S, fy, { bold: true, align: 'right', sp: 1 * S }); tx(g, dayText(), 13 * S, bodyW - 12 * S, fy + 10 * S, { bold: true, align: 'right', max: bodyW * .4 }); }
+  g.fillStyle = '#000'; for (let y = 6 * S; y < Ht - 6 * S; y += 8 * S) g.fillRect(bodyW - .75 * S, y, 1.5 * S, 4 * S);
+  for (const y of [2 * S, Ht - 2 * S]) { g.fillStyle = '#fff'; g.beginPath(); g.arc(bodyW, y, 8 * S, 0, 7); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 1.8 * S; g.stroke(); }
+  const x0 = bodyW + 10 * S, w = stub - 20 * S, cx = bodyW + stub / 2;
+  let y = m + 8 * S;
+  y += tx(g, 'ADMIT ONE', 9 * S, cx, y, { bold: true, align: 'center', sp: 1 * S }) + 8 * S;
+  const flight = 'CR' + String(1000 + Math.floor(r() * 9000)), seat = (1 + Math.floor(r() * 30)) + 'ABCDEF'[Math.floor(r() * 6)], gate = String(1 + Math.floor(r() * 20));
+  for (const [a, b] of [['FLIGHT', flight], ['GATE', gate], ['SEAT', seat]]) {
+    tx(g, a, 7 * S, x0, y, { bold: true, sp: 1 * S }); tx(g, b, 14 * S, x0, y + 9 * S, { bold: true, max: w }); y += 34 * S;
+  }
+  const by = Ht - m - 14 * S - 28 * S;
+  bars(g, x0, by, w, 28 * S, photoCode());
+  tx(g, photoCode(), 8 * S, cx, by + 31 * S, { align: 'center', bold: true, font: MONO });
+}
 const THEME_LIST = Object.entries(THEMES).map(([key, t]) => [key, t.label]);

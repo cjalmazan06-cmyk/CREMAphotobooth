@@ -53,6 +53,7 @@ function textLine(g, text, size, W, y, bold) {
   return Math.round(size * 1.35);
 }
 function layoutBoxes(W) {
+  if (T().landscape) { const o = landGeom(W); return { boxes: o.boxes, height: o.Ht }; }
   const E = eff(), inner = W - E.margin * 2; let y = 0; const boxes = [];
   for (const r of cfg.rows) {
     const w = Math.floor((inner - E.gap * (r.n - 1)) / r.n), h = Math.round(w * r.h);
@@ -72,6 +73,7 @@ function drawPhoto(g, p, b, top) {
 }
 // Same layout as the print, drawn about 1600 px wide in full colour with no dithering.
 function renderColor(height) {
+  if (T().landscape) return renderTicket('color');
   const W = +cfg.width, S = W / 384, K = 1600 / W, { boxes, height: grid } = layoutBoxes(W), TH = T(), E = eff();
   const c = document.createElement('canvas'); c.width = 1600; c.height = Math.round(height * K);
   const g = c.getContext('2d'); g.scale(K, K); g.imageSmoothingQuality = 'high';
@@ -108,9 +110,48 @@ function renderColor(height) {
   drawStickers(g, W, false);
   return c;
 }
+
+// Landscape ticket: drawn sideways. Colour keeps it landscape; thermal turns it 90 degrees so only the ticket's length feeds out.
+function renderTicket(mode) {
+  const W = +cfg.width, o = landGeom(W), { Lt, Ht, boxes } = o;
+  const P = document.createElement('canvas'); P.width = Lt; P.height = Ht;
+  const pg = P.getContext('2d'); pg.fillStyle = '#fff'; pg.fillRect(0, 0, Lt, Ht); pg.imageSmoothingQuality = 'high';
+  boxes.forEach((b, i) => {
+    pg.save(); pg.beginPath(); pg.rect(b.x, b.y, b.w, b.h); pg.clip();
+    if (photos[i]) drawPhoto(pg, photos[i], b, 0);
+    else { pg.fillStyle = '#ddd'; pg.fillRect(b.x, b.y, b.w, b.h); pg.fillStyle = '#000'; pg.font = `${Math.round(28 * o.S)}px system-ui`; pg.textAlign = 'center'; pg.textBaseline = 'middle'; pg.fillText(i + 1, b.x + b.w / 2, b.y + b.h / 2); }
+    pg.restore();
+  });
+  if (mode === 'color') {
+    const K = 1600 / Lt, c = document.createElement('canvas'); c.width = 1600; c.height = Math.round(Ht * K);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.scale(K, K); g.drawImage(P, 0, 0);
+    drawTicketDeco(g, o, 'color');
+    // stickers are stored for the upright strip, so draw them upright and turn them back
+    const s = document.createElement('canvas'); s.width = c.height; s.height = c.width;
+    const sg = s.getContext('2d'); sg.scale(K, K); drawStickers(sg, Ht, false);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.translate(0, c.height); g.rotate(-Math.PI / 2); g.drawImage(s, 0, 0);
+    return c;
+  }
+  const R = document.createElement('canvas'); R.width = Ht; R.height = Lt;
+  const g = R.getContext('2d', { willReadFrequently: true });
+  const turn = src => { g.save(); g.translate(Ht, 0); g.rotate(Math.PI / 2); g.drawImage(src, 0, 0); g.restore(); };
+  g.fillStyle = '#fff'; g.fillRect(0, 0, Ht, Lt); turn(P);
+  const rb = boxes.map((b, i) => ({ x: Ht - b.y - b.h, y: b.x, w: b.h, h: b.w, filled: !!photos[i] }));
+  const mono = dither(g.getImageData(0, 0, Ht, Lt), rb);
+  const img = g.createImageData(Ht, Lt);
+  mono.forEach((v, i) => { const s = v ? 0 : 255; img.data.set([s, s, s, 255], i * 4); });
+  g.putImageData(img, 0, 0);
+  const D = document.createElement('canvas'); D.width = Lt; D.height = Ht;
+  drawTicketDeco(D.getContext('2d'), o, 'mono'); turn(D);
+  drawStickers(g, Ht, true);
+  const final = g.getImageData(0, 0, Ht, Lt), px = new Uint8Array(Ht * Lt);
+  for (let i = 0; i < px.length; i++) px[i] = final.data[i * 4] < 128 ? 1 : 0;
+  return { w: Ht, h: Lt, px, image: final };
+}
 // Photos are dithered; text, logo edges and borders stay solid.
 function render() {
   frameStage();
+  if (T().landscape) return renderTicket('mono');
   const W = +cfg.width, S = W / 384, { boxes, height } = layoutBoxes(W), TH = T(), E = eff();
   const logoW = logoImg ? Math.min(W * .6, logoImg.width) : 0, logoH = logoImg ? Math.round(logoImg.height * logoW / logoImg.width) : 0;
   const c = document.createElement('canvas'); c.width = W; c.height = Math.ceil(height + logoH + 460 * S);

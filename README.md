@@ -29,6 +29,8 @@ Main printer: Xprinter XP-58IIB (58 mm, ESC/POS, 90 mm/s). Pick the model in Pri
 ## Designs
 Classic, Receipt, Boarding pass, Breaking news, Now playing. Customers pick one after choosing a style. Staff: Home tab > Customer styles > tick the designs to offer (tick one to skip the choice), or pick one under Design.
 
+- **Boarding pass (landscape)**: a wide ticket (photos in a row, tear-off stub with barcode). It is printed turned 90 degrees, so the roll only feeds the ticket's length (about 120 mm for 3 photos) and no blank paper is used. Turn the strip sideways to read it. On colour sheets it stays landscape and two stack on a 4x6.
+
 ## GIF and Boomerang
 Staff: Settings > "GIF and Boomerang" > tick which extras to offer. Customers then see **GIF: On/Off** and **Boomerang: On/Off** buttons on the Get ready screen.
 - Needs **Auto-save** on. Files are saved as `<code>-gif.gif` and `<code>-boomerang.gif` next to the strip (digital only, not printed).

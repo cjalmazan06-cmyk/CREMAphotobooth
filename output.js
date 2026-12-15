@@ -29,11 +29,13 @@ function composeSheet(strip, paper, mode, dpi = 300) {
   const px = mm => Math.round(mm / 25.4 * dpi), W = px(paper.w), H = px(paper.h), m = px(3);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
-  const n = mode === 'double' ? 2 : 1, cw = W / n;
+  const n = mode === 'double' ? 2 : 1, wide = strip.width > strip.height;   // wide tickets stack, tall strips sit side by side
+  const cw = wide ? W : W / n, ch = wide ? H / n : H;
   for (let i = 0; i < n; i++) {
-    const k = Math.min((cw - 2 * m) / strip.width, (H - 2 * m) / strip.height), w = strip.width * k, h = strip.height * k;
-    g.drawImage(strip, i * cw + (cw - w) / 2, (H - h) / 2, w, h);
-    if (n === 2 && i === 0) { g.save(); g.strokeStyle = '#bbb'; g.setLineDash([px(2), px(2)]); g.beginPath(); g.moveTo(cw, 0); g.lineTo(cw, H); g.stroke(); g.restore(); }
+    const k = Math.min((cw - 2 * m) / strip.width, (ch - 2 * m) / strip.height), w = strip.width * k, h = strip.height * k;
+    const ox = wide ? 0 : i * cw, oy = wide ? i * ch : 0;
+    g.drawImage(strip, ox + (cw - w) / 2, oy + (ch - h) / 2, w, h);
+    if (n === 2 && i === 0) { g.save(); g.strokeStyle = '#bbb'; g.setLineDash([px(2), px(2)]); g.beginPath(); if (wide) { g.moveTo(0, ch); g.lineTo(W, ch); } else { g.moveTo(cw, 0); g.lineTo(cw, H); } g.stroke(); g.restore(); }
   }
   return c;
 }
