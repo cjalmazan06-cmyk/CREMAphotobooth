@@ -11,9 +11,9 @@ const PRESETS = {
 };
 const toRows = p => p.map(([n, h]) => ({ n, h }));
 const DEFAULTS = { rows: toRows(PRESETS['Classic strip (3)']), gap: 12, margin: 12, border: 2, radius: 0,
-  theme: 'classic', title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
+  theme: 'classic', newsTag: 'EXTRA! EXTRA!', title: 'CREMA', footer: 'Coffee & Ice Cream', font: 'Georgia,serif', date: true, logo: '',
   output: 'thermal', paper: 'p4x6', sheet: 'double', proto: 'escpos', width: '384', dither: 'floyd', bright: 15, contrast: 10, energy: 24000, codePos: 'header', prefix: 'CR', flash: true, autosave: true, enhance: true, sharp: 6, frontCam: '', backCam: '', boothCams: 'both', autoLight: true, ev: 0, look: 'photo', lookAmt: 50, speed: 'fast', heat: 'default', pace: 20, profile: 'xp58', feed: 96, tail: 15, uuid: '' };
-const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo', 'look', 'lookAmt', 'theme'];
+const LAYOUT_KEYS = ['rows', 'gap', 'margin', 'border', 'radius', 'title', 'footer', 'font', 'date', 'logo', 'look', 'lookAmt', 'theme', 'newsTag'];
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -73,6 +73,7 @@ function drawPhoto(g, p, b, top) {
 }
 // Same layout as the print, drawn about 1600 px wide in full colour with no dithering.
 function renderColor(height) {
+  PS = +cfg.width / 384;
   if (T().landscape) return renderTicket('color');
   const W = +cfg.width, S = W / 384, K = 1600 / W, { boxes, height: grid } = layoutBoxes(W), TH = T(), E = eff();
   const c = document.createElement('canvas'); c.width = 1600; c.height = Math.round(height * K);
@@ -86,7 +87,7 @@ function renderColor(height) {
     g.drawImage(logoImg, (W - w) / 2, y, w, h); y += h + 10;
   }
   if (cfg.title) y += textLine(g, cfg.title, Math.round(40 * S), W, y, true) + 4;
-  if (cfg.codePos === 'header') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true) + 4;
+  if (cfg.codePos === 'header') y += textLine(g, photoCode(), Math.round(22 * S), W, y, true) + 4;
   }
   const top = y;
   boxes.forEach((b, i) => {
@@ -103,8 +104,8 @@ function renderColor(height) {
   if (TH.footer) y = TH.footer(g, W, S, y, slots(), 'color');
   else {
   if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
-  if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
-  if (cfg.codePos === 'footer') textLine(g, photoCode(), Math.round(18 * S), W, y, true);
+  if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(20 * S), W, y);
+  if (cfg.codePos === 'footer') textLine(g, photoCode(), Math.round(22 * S), W, y, true);
   }
   TH.deco?.(g, W, height, S, 'color');
   drawStickers(g, W, false);
@@ -113,6 +114,7 @@ function renderColor(height) {
 
 // Landscape ticket: drawn sideways. Colour keeps it landscape; thermal turns it 90 degrees so only the ticket's length feeds out.
 function renderTicket(mode) {
+  PS = +cfg.width / 384;
   const W = +cfg.width, o = landGeom(W), { Lt, Ht, boxes } = o;
   const P = document.createElement('canvas'); P.width = Lt; P.height = Ht;
   const pg = P.getContext('2d'); pg.fillStyle = '#fff'; pg.fillRect(0, 0, Lt, Ht); pg.imageSmoothingQuality = 'high';
@@ -150,7 +152,7 @@ function renderTicket(mode) {
 }
 // Photos are dithered; text, logo edges and borders stay solid.
 function render() {
-  frameStage();
+  frameStage(); PS = +cfg.width / 384;
   if (T().landscape) return renderTicket('mono');
   const W = +cfg.width, S = W / 384, { boxes, height } = layoutBoxes(W), TH = T(), E = eff();
   const logoW = logoImg ? Math.min(W * .6, logoImg.width) : 0, logoH = logoImg ? Math.round(logoImg.height * logoW / logoImg.width) : 0;
@@ -162,7 +164,7 @@ function render() {
   else {
   if (logoImg) { g.drawImage(logoImg, (W - logoW) / 2, y, logoW, logoH); y += logoH + 10; }
   if (cfg.title) y += textLine(g, cfg.title, Math.round(40 * S), W, y, true) + 4;
-  if (cfg.codePos === 'header') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true) + 4;
+  if (cfg.codePos === 'header') y += textLine(g, photoCode(), Math.round(22 * S), W, y, true) + 4;
   }
   const top = y;
   boxes.forEach((b, i) => {
@@ -190,8 +192,8 @@ function render() {
   if (TH.footer) y = TH.footer(g, W, S, y, slots(), 'mono');
   else {
   if (cfg.footer) y += textLine(g, cfg.footer, Math.round(26 * S), W, y);
-  if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(18 * S), W, y);
-  if (cfg.codePos === 'footer') y += textLine(g, photoCode(), Math.round(18 * S), W, y, true);
+  if (cfg.date) y += textLine(g, new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), Math.round(20 * S), W, y);
+  if (cfg.codePos === 'footer') y += textLine(g, photoCode(), Math.round(22 * S), W, y, true);
   }
   TH.deco?.(g, W, Math.ceil(y + 8), S, 'mono');
   drawStickers(g, W, true);

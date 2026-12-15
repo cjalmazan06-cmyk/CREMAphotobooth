@@ -115,6 +115,13 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
 #booth .designs.car::-webkit-scrollbar{display:none}
 #booth .designs.car button{scroll-snap-align:center;scroll-snap-stop:always;transform:scale(.84);opacity:.5;transition:transform .3s ease,opacity .3s ease}
 #booth .designs.car button.on{transform:none;opacity:1;border-color:var(--acc)}
+#booth .designs.car.nudge button{animation:nudge 1.4s ease-in-out 1}
+@keyframes nudge{0%,100%{translate:0}30%{translate:-46px}60%{translate:10px}}
+#booth .arrow{position:absolute;top:calc(50% - 36px);z-index:3;width:52px;height:72px;min-height:0;padding:0;border-radius:99px;font-size:40px;line-height:1;background:#fffe;border:2px solid var(--acc);color:var(--acc);box-shadow:0 2px 10px #0003;display:flex;align-items:center;justify-content:center}
+#booth .arrow.l{left:4px}#booth .arrow.r{right:4px}
+#booth .arrow:disabled{opacity:.25}
+#booth .swipeHint{margin:0;text-align:center;font-size:17px;font-weight:600;color:var(--acc);transition:opacity .4s}
+#booth .swipeHint.done span{display:none}
 .dots{display:flex;gap:8px;justify-content:center;align-items:center;min-height:14px}
 .dots i{width:8px;height:8px;border-radius:99px;background:#cdbba8;transition:width .25s,background .25s}
 .dots i.on{width:22px;background:var(--acc)}
@@ -257,6 +264,7 @@ body.booth #booth{position:fixed;inset:0 0 auto 0;height:var(--bh,100dvh);min-he
     <label class="f">Rounded corners<input data-k="radius" type="range" min="0" max="48"></label>
     <label class="f">Header text<input data-k="title" type="text"></label>
     <label class="f">Footer text<input data-k="footer" type="text"></label>
+    <label class="f">Newspaper corner text (Breaking news design)<input data-k="newsTag" type="text" maxlength="22" placeholder="EXTRA! EXTRA!"></label>
     <label class="f">Font<select data-k="font"><option value="Georgia,serif">Serif</option><option value="system-ui,sans-serif">Sans</option><option value="monospace">Typewriter</option><option value="cursive">Script</option></select></label>
     <label class="chk"><input data-k="date" type="checkbox"> Print date and time</label>
     <label class="f">Photo code position<select data-k="codePos"><option value="header">Under the header text</option><option value="footer">In the footer, below the date</option><option value="none">Do not print</option></select></label>

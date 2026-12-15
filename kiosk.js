@@ -10,7 +10,7 @@ const allStyles = () => [
   ...custom.map(c => ({ name: c.name, on: shown[c.name] ?? true, rows: c.look.rows, look: c.look, mine: true }))
 ];
 const root = $('#booth'), stage = $('.stage'), staffStickers = stickersChanged;
-let screen = '', idle = 0, copies = 1, staffLook = null, wake = null;
+let lockedTheme = false, screen = '', idle = 0, copies = 1, staffLook = null, wake = null;
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const button = (text, onclick, cls = '') => el('button', { textContent: text, onclick, className: cls });
@@ -25,9 +25,9 @@ function show(name, title, ...kids) {
   const media = kids.filter(isMedia), rest = kids.filter(k => !isMedia(k));
   root.replaceChildren(brand, el('h2', { textContent: title }),
     ...(media.length ? [el('div', { className: 'media' }, ...media)] : []), el('div', { className: 'actions' }, ...rest));
-  const wait = { layout: 60, design: 60, ready: 120, review: 90, stickers: 120, failed: 60, done: 10 }[name];
+  const wait = { layout: 60, design: 60, redesign: 90, ready: 120, review: 90, stickers: 120, failed: 60, done: 10 }[name];
   // An idle review still counts as a finished strip, so save it before resetting.
-  if (wait) idle = setTimeout(async () => { if (name === 'review' || name === 'stickers') await saveFinal(); home(); }, wait * 1000);
+  if (wait) idle = setTimeout(async () => { if (name === 'review' || name === 'stickers' || name === 'redesign') await saveFinal(); home(); }, wait * 1000);
 }
 function reset() { Extras.reset(); clearStickers(); photos = []; selected = 0; copies = 1; showThumbs(); draw(); }
 function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; $('#shoot').disabled = true; }
@@ -53,12 +53,12 @@ async function choose(st) {
   Object.assign(cfg, structuredClone(staffLook), structuredClone(st.look || { rows: st.rows }));
   await setLogo(cfg.logo); showRows(); syncInputs();
   if (screen !== 'layout') return;
-  const on = allThemes().filter(t => t.on), fixed = st.look?.theme;      // a staff-made style keeps its own design
+  const on = allThemes().filter(t => t.on), fixed = st.look?.theme; lockedTheme = !!fixed;      // a staff-made style keeps its own design
   if (fixed || on.length < 2) { if (!fixed && on.length) cfg.theme = on[0].key; ready(); } else designs();
 }
 let designRO = null;
-function designs() {
-  reset();
+function designs(again = false) {        // again: the customer already has photos and is changing the design from the review screen
+  if (!again) reset();
   const keep = cfg.theme, list = allThemes().filter(t => t.on);
   const cards = list.map(t => {
     cfg.theme = t.key;
@@ -69,11 +69,19 @@ function designs() {
   cfg.theme = keep;
   let active = Math.max(0, list.findIndex(t => t.key === keep)), car = false, raf = 0;
   const track = el('div', { className: 'designs' }, ...cards.map(x => x.b)), dots = el('div', { className: 'dots' }, ...cards.map(() => el('i')));
-  const pick = x => { cfg.theme = x.t.key; ready(); };
+  const pick = x => { cfg.theme = x.t.key; again ? review() : ready(); };
   const pickBtn = button('', () => pick(cards[active]), 'big');
+  const count = el('b'), hint = el('p', { className: 'swipeHint' }, el('span', { textContent: '↔ Swipe to see more designs  ·  ' }), count);
+  let swiped = false; const touched = () => { swiped = true; hint.classList.add('done'); track.classList.remove('nudge'); };
+  track.addEventListener('pointerdown', touched); track.addEventListener('wheel', touched, { passive: true });
+  const step = d => { touched(); center(Math.max(0, Math.min(cards.length - 1, active + d)), true); };
+  const prev = button('‹', () => step(-1), 'arrow l'), next = button('›', () => step(1), 'arrow r');
+  prev.setAttribute('aria-label', 'Previous design'); next.setAttribute('aria-label', 'Next design');
   const mark = i => {
-    active = i; cards.forEach((x, j) => x.b.classList.toggle('on', car && j === i));
+    active = i; prev.disabled = i === 0; next.disabled = i === cards.length - 1;
+    cards.forEach((x, j) => x.b.classList.toggle('on', car && j === i));
     [...dots.children].forEach((d, j) => d.classList.toggle('on', j === i)); pickBtn.textContent = 'Choose ' + cards[i].t.name;
+    count.textContent = `${i + 1} of ${cards.length}`;
   };
   const center = (i, smooth) => {
     const b = cards[i].b; track.style.scrollBehavior = smooth ? 'smooth' : 'auto';
@@ -88,7 +96,7 @@ function designs() {
     const need = h => cards.reduce((s, x, i) => s + Math.max(x.ratio * h, lab[i]) + 26, 12 * (n - 1));
     let hFit = ah - 60; while (hFit >= 190 && need(hFit) > aw) hFit -= 6;
     car = hFit < Math.max(190, (ah - 60) * .6);          // fits but would be tiny: use the larger carousel instead
-    track.classList.toggle('car', car); dots.hidden = pickBtn.hidden = !car;
+    track.classList.toggle('car', car); dots.hidden = pickBtn.hidden = prev.hidden = next.hidden = hint.hidden = !car;
     const H = Math.max(80, car ? ah - 66 : hFit);
     cards.forEach(x => { x.c.style.height = H + 'px'; });
     track.style.paddingInline = car ? `${(aw - cards[0].b.offsetWidth) / 2}px ${(aw - cards.at(-1).b.offsetWidth) / 2}px` : '';
@@ -102,8 +110,11 @@ function designs() {
       if (best !== active) { mark(best); navigator.vibrate?.(8); }
     });
   });
-  show('design', '2. Pick your design', track, dots, pickBtn, button('Back', layouts));
+  show(again ? 'redesign' : 'design', again ? 'Pick a design' : '2. Pick your design', track, hint, dots, pickBtn, button('Back', again ? review : layouts));
+  const media = track.parentElement; media.style.position = 'relative'; media.append(prev, next);
   designRO = new ResizeObserver(fit); designRO.observe(root); requestAnimationFrame(fit);
+  // a small wiggle on arrival tells people the row moves
+  setTimeout(() => { if (car && !swiped && (screen === 'design' || screen === 'redesign')) { track.classList.add('nudge'); setTimeout(() => track.classList.remove('nudge'), 1600); } }, 600);
 }
 async function ready() {
   reset();
@@ -143,7 +154,9 @@ function review(note = '') {
   else { c = el('canvas', { width: m.w, height: m.h, className: 'strip' }); c.getContext('2d').putImageData(m.image, 0, 0); }
   const pick = [1, 2].map(n => button(`${n} cop${n > 1 ? 'ies' : 'y'}`, () => { copies = n; review(); }, n === copies ? 'on' : ''));
   const can = canPrint(), print = can ? button('Print', printIt, 'big') : button('Finish', async () => { await saveFinal(); done(); }, 'big');
-  show('review', '4. Looking good?', c, button('Add stickers 🎉', decorate),
+  const swap = !lockedTheme && allThemes().filter(t => t.on).length > 1;
+  const tools = [button('Add stickers 🎉', decorate), ...(swap ? [button('Change design', () => designs(true))] : [])];
+  show('review', '4. Looking good?', c, el('div', { className: swap ? 'two' : '' }, ...tools),
     el('p', { textContent: note || (can ? '' : 'Printer not connected. Please ask our staff.') }),
     ...(can ? [el('div', { className: 'two' }, ...pick)] : []), print,
     el('div', { className: 'two' }, button('Retake', ready), button('Cancel', home)));

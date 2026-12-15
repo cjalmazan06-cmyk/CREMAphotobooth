@@ -31,6 +31,9 @@ Classic, Receipt, Boarding pass, Breaking news, Now playing. Customers pick one 
 
 - **Boarding pass (landscape)**: a wide ticket (photos in a row, tear-off stub with barcode). It is printed turned 90 degrees, so the roll only feeds the ticket's length (about 120 mm for 3 photos) and no blank paper is used. Turn the strip sideways to read it. On colour sheets it stays landscape and two stack on a 4x6.
 
+- **Picking a design**: on phones the designs form a swipe carousel with arrows, a "Swipe to see more designs (2 of 6)" hint and a small wiggle on arrival. On the review screen customers can tap **Change design** to see their own photos in every design.
+- **Print text**: nothing prints smaller than 14 dots, and the photo code is 20-22 dots bold so it stays readable on 58 mm paper.
+
 ## GIF and Boomerang
 Staff: Settings > "GIF and Boomerang" > tick which extras to offer. Customers then see **GIF: On/Off** and **Boomerang: On/Off** buttons on the Get ready screen.
 - Needs **Auto-save** on. Files are saved as `<code>-gif.gif` and `<code>-boomerang.gif` next to the strip (digital only, not printed).
